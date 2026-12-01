@@ -1,0 +1,2269 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Практическое занятие № 4. Настройка инвентаризации и групповых переменных в Ansible</title>
+    <style>
+        :root {
+            --primary-color: #2b579a;
+            --bg-color: #f4f6f9;
+            --card-bg: #ffffff;
+            --text-color: #2c3e50;
+            --code-bg: #1e1e1e;
+            --code-text: #d4d4d4;
+            --border-color: #e1e4e8;
+            --accent-bg: #eef4fb;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text-color);
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: var(--card-bg);
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            color: var(--primary-color);
+            font-size: 24px;
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 10px;
+            margin-top: 0;
+        }
+
+        h2 {
+            color: var(--primary-color);
+            font-size: 20px;
+            margin-top: 30px;
+            border-left: 4px solid var(--primary-color);
+            padding-left: 12px;
+        }
+
+        h3 {
+            font-size: 16px;
+            color: #34495e;
+            margin-top: 20px;
+            margin-bottom: 8px;
+        }
+
+        .info-box {
+            background-color: var(--accent-bg);
+            border-left: 4px solid var(--primary-color);
+            padding: 15px 20px;
+            border-radius: 0 6px 6px 0;
+            margin-bottom: 25px;
+        }
+
+        .info-box p {
+            margin: 5px 0;
+        }
+
+        ul, ol {
+            padding-left: 22px;
+        }
+
+        li {
+            margin-bottom: 6px;
+        }
+
+        code.inline {
+            background-color: #eef0f2;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: "Consolas", "Monaco", monospace;
+            font-size: 0.9em;
+            color: #c7254e;
+        }
+
+        pre {
+            background-color: var(--code-bg);
+            color: var(--code-text);
+            padding: 16px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: "Consolas", "Monaco", "Courier New", monospace;
+            font-size: 14px;
+            line-height: 1.45;
+            margin-top: 8px;
+            margin-bottom: 20px;
+            box-shadow: inset 0 1px 4px rgba(0,0,0,0.3);
+        }
+
+        .step-block {
+            background: #fafafa;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+        }
+
+        .step-title {
+            font-weight: bold;
+            color: var(--primary-color);
+            margin-bottom: 5px;
+            display: block;
+        }
+
+        .conclusion-box {
+            background-color: #f0f8f2;
+            border-left: 4px solid #2e7d32;
+            padding: 15px 20px;
+            border-radius: 0 6px 6px 0;
+            margin-top: 20px;
+        }
+
+        @media print {
+            body {
+                background: #fff;
+                padding: 0;
+            }
+            .container {
+                box-shadow: none;
+                padding: 0;
+            }
+            pre {
+                background-color: #f5f5f5;
+                color: #000;
+                border: 1px solid #ccc;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Практическое занятие № 4. Настройка инвентаризации и групповых переменных в Ansible</h1>
+
+    <div class="info-box">
+        <p><strong>Цель работы:</strong> Получить практические навыки построения иерархических файлов инвентаря в формате YAML, организации структуры каталогов <code class="inline">group_vars</code> и централизованного управления конфигурациями группы хостов на базе ОС «Альт».</p>
+        <p><strong>Выполняется на базе топологии:</strong></p>
+        <ul>
+            <li><strong>«Альт Сервер»</strong> (<code class="inline">172.16.1.1</code>) — управляющий узел (control node).</li>
+            <li><strong>«Альт Рабочая станция»</strong> (<code class="inline">172.16.1.11</code>) — управляемый узел (managed node <code class="inline">ws1</code>).</li>
+        </ul>
+    </div>
+
+    <h2>Краткая теория</h2>
+    <p>В реальных инфраструктурах плоские файлы инвентаря (INI-файлы со списком IP-адресов) быстро становятся нечитаемыми. Ansible позволяет группировать хосты по функциональным ролям (например, <code class="inline">webservers</code>, <code class="inline">dbservers</code>) и окружениям (<code class="inline">production</code>, <code class="inline">staging</code>), использовать иерархию (родительские группы), объединяя мелкие группы в одну глобальную при помощи директивы <code class="inline">children</code>. Также возможно выносить переменные из инвентаря в отдельные файлы в каталогах <code class="inline">group_vars/</code> (для групп хостов) и <code class="inline">host_vars/</code> (для конкретных машин).</p>
+
+    <h2>Подготовка структуры проекта</h2>
+    <p>Создайте изолированный каталог для выполнения практической работы № 4 на «Альт Сервере» под <code class="inline">root</code>:</p>
+    <pre><code>mkdir -p /etc/ansible/lab4/group_vars
+cd /etc/ansible/lab4</code></pre>
+
+    <h2>Листинги конфигурационных файлов</h2>
+
+    <h3>1. Локальный конфигурационный файл (ansible.cfg)</h3>
+    <pre><code>[defaults]
+inventory = ./hosts.yml
+host_key_checking = False
+remote_user = user</code></pre>
+
+    <h3>2. Иерархический файл инвентаря (hosts.yml)</h3>
+    <pre><code>all:
+  children:
+    production:
+      children:
+        webservers:
+          hosts:
+            ws1:
+              ansible_host: 172.16.1.11
+        dbservers:
+          hosts:</code></pre>
+
+    <h3>3. Глобальные переменные для всех хостов (group_vars/all.yml)</h3>
+    <pre><code>---
+ansible_python_interpreter: /bin/python3</code></pre>
+
+    <h3>4. Переменные группы веб-серверов (group_vars/webservers.yml)</h3>
+    <pre><code>---
+essential_packages:
+  - mc
+  - screen
+  - htop</code></pre>
+
+    <h3>5. Главный плейбук автоматизации (site.yml)</h3>
+    <pre><code>---
+- name: Настройка узлов веб-серверов
+  hosts: webservers
+  become: true
+
+  tasks:
+    - name: Проверка доступности узла (Ping)
+      ansible.builtin.ping:
+
+    - name: Установка базового набора утилит на Альт Линукс
+      apt_rpm:
+        name: "{{ item }}"
+        state: present
+        update_cache: true
+      loop: "{{ essential_packages }}"</code></pre>
+
+    <h2>Пошаговое выполнение работы и проверка результатов</h2>
+
+    <div class="step-block">
+        <span class="step-title">Шаг 1. Проверка структуры инвентаря</span>
+        <p>Вывод отобразит древовидную структуру вложенности групп.</p>
+        <pre><code>ansible-inventory --graph</code></pre>
+    </div>
+
+    <div class="step-block">
+        <span class="step-title">Шаг 2. Проверка связывания переменных</span>
+        <p>В выводе JSON должны присутствовать переменные из <code class="inline">group_vars</code>.</p>
+        <pre><code>ansible-inventory --host ws1</code></pre>
+    </div>
+
+    <div class="step-block">
+        <span class="step-title">Шаг 3. Запуск комплексного плейбука</span>
+        <p>Сценарий должен успешно завершить установку пакетов.</p>
+        <pre><code>ansible-playbook site.yml</code></pre>
+    </div>
+
+    <h2>Контрольные вопросы для защиты работы</h2>
+    <ol>
+        <li>Какое преимущество дает использование формата YAML для описания инвентаря по сравнению с форматом INI?</li>
+        <li>Каким образом Ansible определяет, из какого именно файла в каталоге <code class="inline">group_vars/</code> необходимо загрузить переменные для конкретного хоста?</li>
+        <li>Что произойдет, если одна и та же переменная будет с разным значением объявлена и в файле <code class="inline">group_vars/all.yml</code>, и в <code class="inline">group_vars/webservers.yml</code>? Каков приоритет?</li>
+        <li>Для чего в файле <code class="inline">hosts.yml</code> создана пустая группа <code class="inline">dbservers</code> и родительская группа <code class="inline">production</code>? Как это помогает масштабировать сеть?</li>
+    </ol>
+
+    <h2>Вывод (образец)</h2>
+    <div class="conclusion-box">
+        <p>В ходе выполнения практической работы были освоены продвинутые методы инвентаризации в Ansible. Разработан иерархический файл инвентаря <code class="inline">hosts.yml</code> в формате YAML с использованием вложенных групп хостов. Была успешно реализована концепция разделения кода и данных: управляющие переменные вынесены в обособленные файлы каталога <code class="inline">group_vars/</code>. Настроен и выполнен итоговый плейбук <code class="inline">site.yml</code>, продемонстрировавший корректную динамическую подстановку списков пакетов из групповых переменных при автоматизации конфигурации управляемого узла «Альт Рабочая станция».</p>
+    </div>
+</div>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Базовая настройка устройств — Методические указания</title>
+    <style>
+        :root {
+            --primary-color: #2b579a;
+            --bg-color: #f4f6f9;
+            --card-bg: #ffffff;
+            --text-color: #2c3e50;
+            --code-bg: #1e1e1e;
+            --code-text: #d4d4d4;
+            --border-color: #e1e4e8;
+            --accent-bg: #eef4fb;
+            --warn-bg: #fff8e6;
+            --warn-border: #f0ad4e;
+            --check-bg: #f0f8f2;
+            --check-border: #2e7d32;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text-color);
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 920px;
+            margin: 0 auto;
+            background: var(--card-bg);
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            color: var(--primary-color);
+            font-size: 26px;
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 10px;
+            margin-top: 0;
+        }
+
+        h2 {
+            color: var(--primary-color);
+            font-size: 22px;
+            margin-top: 35px;
+            border-left: 4px solid var(--primary-color);
+            padding-left: 12px;
+            background: var(--accent-bg);
+            padding-top: 6px;
+            padding-bottom: 6px;
+            border-radius: 0 4px 4px 0;
+        }
+
+        h3 {
+            font-size: 18px;
+            color: #1f3a60;
+            margin-top: 24px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 4px;
+        }
+
+        h4 {
+            font-size: 15px;
+            color: #34495e;
+            margin-top: 16px;
+            margin-bottom: 6px;
+        }
+
+        ul, ol {
+            padding-left: 22px;
+        }
+
+        li {
+            margin-bottom: 6px;
+        }
+
+        code.inline {
+            background-color: #eef0f2;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: "Consolas", "Monaco", monospace;
+            font-size: 0.9em;
+            color: #c7254e;
+        }
+
+        pre {
+            background-color: var(--code-bg);
+            color: var(--code-text);
+            padding: 14px 16px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: "Consolas", "Monaco", "Courier New", monospace;
+            font-size: 14px;
+            line-height: 1.45;
+            margin-top: 8px;
+            margin-bottom: 16px;
+            box-shadow: inset 0 1px 4px rgba(0,0,0,0.3);
+        }
+
+        .figure-placeholder {
+            border: 2px dashed #b0bec5;
+            background-color: #fafbfc;
+            padding: 24px;
+            text-align: center;
+            border-radius: 6px;
+            margin: 18px 0;
+            color: #546e7a;
+            font-style: italic;
+        }
+
+        .warning-box {
+            background-color: var(--warn-bg);
+            border-left: 4px solid var(--warn-border);
+            padding: 12px 18px;
+            border-radius: 0 6px 6px 0;
+            margin: 16px 0;
+        }
+
+        .check-box {
+            background-color: var(--check-bg);
+            border-left: 4px solid var(--check-border);
+            padding: 14px 18px;
+            border-radius: 0 6px 6px 0;
+            margin: 18px 0;
+        }
+
+        .info-box {
+            background-color: var(--accent-bg);
+            border-left: 4px solid var(--primary-color);
+            padding: 14px 18px;
+            border-radius: 0 6px 6px 0;
+            margin: 18px 0;
+        }
+
+        .meta-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+            margin-bottom: 24px;
+        }
+
+        .meta-card {
+            background: #fafafa;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 12px 16px;
+            font-size: 14px;
+        }
+
+        .meta-card strong {
+            display: block;
+            color: var(--primary-color);
+            margin-bottom: 4px;
+        }
+
+        a {
+            color: var(--primary-color);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        @media print {
+            body {
+                background: #fff;
+                padding: 0;
+            }
+            .container {
+                box-shadow: none;
+                padding: 0;
+            }
+            pre {
+                background-color: #f5f5f5;
+                color: #000;
+                border: 1px solid #ccc;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Базовая настройка устройств</h1>
+
+    <!-- ЗАДАНИЕ 1 -->
+    <h2>Задание 1. Настройка имен устройств</h2>
+    <p>Настройте имена устройств согласно топологии (см. рис. 1.2). Используйте полное доменное имя.</p>
+
+    <div class="figure-placeholder">
+        [Место для изображения: Рис. 1.2. Публичная схема экзаменационного задания]
+    </div>
+
+    <h3>Как делать? Переименование устройств с ОС «Альт»</h3>
+    <p>Изначально имя машины стандартное — <code class="inline">localhost</code>.</p>
+    <p>Для установки имени виртуальной машины необходимо воспользоваться утилитой <code class="inline">hostnamectl</code> (полное доменное имя прописывается везде, кроме ВМ ISP):</p>
+    <pre><code>hostnamectl set-hostname &lt;hostname&gt;.&lt;domain-name&gt;; exec bash</code></pre>
+
+    <h4>Описание применяемых команд:</h4>
+    <ul>
+        <li><code class="inline">hostnamectl</code> — программа для управления именем машины;</li>
+        <li><code class="inline">set-hostname</code> — аргумент, позволяющий выполнить изменение имени устройства;</li>
+        <li><code class="inline">&lt;hostname&gt;</code> — целевое имя машины;</li>
+        <li><code class="inline">&lt;domain-name&gt;</code> — имя домена;</li>
+        <li><code class="inline">exec bash</code> — перезапуск оболочки bash для отображения нового имени устройства.</li>
+    </ul>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>Перезагрузите компьютер с помощью команды <code class="inline">reboot</code>. После загрузки компьютера изменится приглашение системы к вводу команд.</p>
+        <p>Команда <code class="inline">hostname</code> выведет текущее название машины, используйте ключ <code class="inline">-f</code> для отображения полного доменного имени (Fully Qualified Domain Name):</p>
+        <pre><code>hostname -f</code></pre>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах с ОС «Альт».
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети и далее.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://altlinux.org" target="_blank">Общая информация о сетевых настройках ОС «Альт»</a>
+        </div>
+    </div>
+
+    <h3>Как делать? Переименование устройств с ОС «EcoRouterOS»</h3>
+    <p>Используйте следующие команды:</p>
+    <pre><code>enable
+configure terminal
+hostname &lt;hostname&gt;
+ip domain-name &lt;domain-name&gt;
+write memory</code></pre>
+
+    <h4>Описание применяемых команд:</h4>
+    <ul>
+        <li><code class="inline">enable</code> — переход в привилегированный режим;</li>
+        <li><code class="inline">configure terminal</code> — переход в режим конфигурирования;</li>
+        <li><code class="inline">&lt;hostname&gt;</code> — целевое имя машины;</li>
+        <li><code class="inline">ip domain-name</code> — установка доменного имени;</li>
+        <li><code class="inline">&lt;domain-name&gt;</code> — имя домена;</li>
+        <li><code class="inline">write memory</code> — сохранение изменений.</li>
+    </ul>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>Из привилегированного режима используйте команды:</p>
+        <pre><code>show hostname
+show running-config | include domain-name</code></pre>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах с ОС «EcoRouterOS».
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети и далее.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> Имена устройств нужны для упрощения идентификации и управления ими. Они помогают пользователям легко находить, различать и взаимодействовать с множеством подключенных устройств. Хорошо подобранные имена делают взаимодействие более интуитивным и удобным. Кроме того, когда пользователь подключается удаленно, имя устройства дает ему понимание, на каком устройстве он работает прямо сейчас.
+    </div>
+
+    <!-- ЗАДАНИЕ 2 -->
+    <h2>Задание 2. Конфигурирование IPv4 на всех устройствах</h2>
+    <p>На всех устройствах необходимо сконфигурировать IPv4 со следующими требованиями:</p>
+    <ul>
+        <li>IP-адрес должен быть из приватного диапазона в случае, если сеть локальная, согласно RFC1918;</li>
+    <!-- ПРОДОЛЖЕНИЕ ЗАДАНИЯ 2: ECOROUTEROS -->
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Краткая справка (дополнение)</strong>
+            <a href="https://www.altlinux.org/Etcnet_start" target="_blank">На серверах вместо Network Manager удобнее использовать сетевой менеджер Etcnet (ALT Linux Wiki)</a>
+        </div>
+    </div>
+
+    <h3>Как делать? Для устройств с ОС «EcoRouterOS»</h3>
+    <p>Просмотр существующих портов выполняется командой привилегированного режима:</p>
+    <pre><code>show port
+# или краткий вывод:
+show port brief</code></pre>
+
+    <h4>Основные понятия, касающиеся EcoRouter:</h4>
+    <ul>
+        <li><strong>порт (port)</strong> — это устройство в составе EcoRouter, которое работает на физическом уровне (L1) модели OSI;</li>
+        <li><strong>интерфейс (interface)</strong> — это логический интерфейс для адресации, работает на сетевом уровне (L3);</li>
+        <li><strong>service instance (Сабинтерфейс, SI, Сервисный интерфейс)</strong> — является логическим сабинтерфейсом, работающим на канальном уровне (L2), связывает L1, L2 и L3:
+            <ul>
+                <li>данный вид интерфейса необходим для соединения физического порта с интерфейсами L3, интерфейсами bridge, портами;</li>
+                <li>используется для гибкого управления трафиком на основании наличия меток VLANов в фреймах или их отсутствия;</li>
+                <li>сквозь сервисный интерфейс проходит весь трафик, приходящий на порт.</li>
+            </ul>
+        </li>
+    </ul>
+
+    <h4>Алгоритм назначения IPv4-адреса на EcoRouter</h4>
+    <p>1. В режиме администрирования (<code class="inline">conf t</code>) создать интерфейс с произвольным именем и назначить на него IPv4:</p>
+    <pre><code>interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+ip address &lt;IP-адрес&gt;/&lt;Префикс&gt;</code></pre>
+
+    <p>2. В режиме конфигурирования порта создать <code class="inline">service-instance</code> с произвольным именем, указать (инкапсулировать), что он будет обрабатывать тегированный или нетегированный трафик, и указать, в какой интерфейс (ранее созданный) нужно отправить обработанные кадры.</p>
+
+    <p>Для <strong>нетегированного</strong> трафика:</p>
+    <pre><code>port &lt;ИМЯ_ПОРТА&gt; service-instance &lt;ИМЯ&gt; encapsulation untagged
+connect ip interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+exit</code></pre>
+
+    <p>Для <strong>тегированного</strong> трафика:</p>
+    <pre><code>port &lt;ИМЯ_ПОРТА&gt; service-instance &lt;ИМЯ&gt; encapsulation dot1q &lt;TAG&gt;
+connect ip interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+exit</code></pre>
+
+    <div class="info-box">
+        <strong>Примечание:</strong> Интерфейс переходит в состояние <code class="inline">up</code> только после использования команды <code class="inline">connect</code>. Кроме того, команду <code class="inline">connect</code> можно использовать и на самом интерфейсе, так как интерфейс можно связать с портом с помощью команды <code class="inline">connect port &lt;ИМЯ_ПОРТА&gt; service-instance &lt;ИМЯ&gt;</code>.
+    </div>
+
+    <p>3. Чтобы задать IP-адрес шлюза (маршрута) по умолчанию, необходимо выполнить следующую команду из режима администрирования (<code class="inline">conf t</code>):</p>
+    <pre><code>ip route 0.0.0.0/0 &lt;IP-адрес шлюза&gt;</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>Создание интерфейсов с последующим назначением IP-адресов, создание сервис-инстансов на порту с указанием тегированного трафика и конкретного интерфейса:</p>
+    <pre><code>hq-rtr(config)#interface vl100
+hq-rtr(config-if)#description "VLAN 100"
+hq-rtr(config-if)#ip address 192.168.100.1/27
+hq-rtr(config-if)#exit
+hq-rtr(config)#interface vl200</code></pre>
+    <style>
+        table.address-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 18px 0;
+            font-size: 14px;
+            background: #fff;
+        }
+        table.address-table th, table.address-table td {
+            border: 1px solid #d0d7de;
+            padding: 10px 14px;
+            text-align: left;
+            vertical-align: middle;
+        }
+        table.address-table th {
+            background-color: #2b579a;
+            color: #ffffff;
+            font-weight: 600;
+        }
+        table.address-table tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+        table.address-table td.device-name {
+            font-weight: bold;
+            background-color: #eef4fb !important;
+            color: #1f3a60;
+        }
+    </style>
+
+    <!-- ЗАВЕРШЕНИЕ ЗАДАНИЯ 2 -->
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            <strong>2 курс:</strong> Операционные системы и среды; Компьютерные сети.<br>
+            <strong>3 курс:</strong> Организация, принципы построения и функционирования компьютерных сетей; Программное обеспечение компьютерных сетей; Организация администрирования компьютерных систем и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> Знание IPv4-адресации необходимо для:
+        <ul>
+            <li><strong>сетевой конфигурации:</strong> правильной настройки и управления устройствами в сети;</li>
+            <li><strong>понимания сетевой архитектуры:</strong> формирования сетевых топологий и маршрутов;</li>
+            <li><strong>устранения неполадок:</strong> диагностики и решения проблем с подключением;</li>
+            <li><strong>безопасности:</strong> настройки брандмауэров и контроля доступа.</li>
+        </ul>
+    </div>
+
+    <!-- ЗАДАНИЕ 3 -->
+    <h2>Задание 3. Таблица сведений об адресах (Табл. 1.2)</h2>
+    <p>Сведения об адресах занесите в табл. 1.2, в качестве примера используйте Приложение Б.</p>
+    <p><strong>Подробное описание пункта задания:</strong> сделать таблицу, учитывая, что IP-адресация должна быть из приватного диапазона в случае, если сеть локальная, согласно RFC1918.</p>
+
+    <h3>Как делать?</h3>
+    <p>На локальной машине с помощью табличного или текстового редактора. Пример заполненной таблицы:</p>
+
+    <table class="address-table">
+        <thead>
+            <tr>
+                <th>Имя устройства</th>
+                <th>IP-адрес</th>
+                <th>Шлюз по умолчанию</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="device-name" rowspan="4">HQ-RTR</td>
+                <td><code class="inline">172.16.1.2/28</code></td>
+                <td><code class="inline">172.16.1.1</code></td>
+            </tr>
+            <tr>
+                <td><code class="inline">192.168.100.1/27</code></td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td><code class="inline">192.168.200.1/24</code></td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td><code class="inline">192.168.99.1/29</code></td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td class="device-name" rowspan="2">BR-RTR</td>
+                <td><code class="inline">172.16.2.2/28</code></td>
+                <td><code class="inline">172.16.2.1</code></td>
+            </tr>
+            <tr>
+                <td><code class="inline">192.168.0.1/28</code></td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-SRV</td>
+                <td><code class="inline">192.168.100.2/27</code></td>
+                <td><code class="inline">192.168.100.1</code></td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-CLI</td>
+                <td><code class="inline">192.168.200.2/24</code></td>
+                <td><code class="inline">192.168.200.1</code></td>
+            </tr>
+            <tr>
+                <td class="device-name">BR-SRV</td>
+                <td><code class="inline">192.168.0.2/28</code></td>
+                <td><code class="inline">192.168.0.1</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://ietf.org" target="_blank">Распределение адресов для частных IP-сетей (RFC 1918)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            На учебной и производственной практике.<br>
+            <strong>2 курс:</strong> Компьютерные сети.<br>
+            <strong>3 курс:</strong> Эксплуатация объектов сетевой инфраструктуры.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> Создание таблиц адресов устройств в сети с указанием имен, расположения и версии операционной системы необходимо для:
+        <ul>
+            <li><strong>упрощения управления:</strong> легче отслеживать и управлять устройствами;</li>
+            <li><strong>устранения неполадок:</strong> быстрая диагностика проблем с конкретными устройствами;</li>
+            <li><strong>безопасности:</strong> упрощение настройки доступа и мониторинг;</li>
+            <li><strong>оптимизации сетевых ресурсов:</strong> эффективное распределение нагрузки и планирование обновлений;</li>
+            <li><strong>повышения эффективности работы сети</strong> и облегчения администрирования.</li>
+        </ul>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка доступа к сети Интернет</h1>
+
+    <h2>Задание 1. Настройка адресации на интерфейсах</h2>
+    <p>Настройте адресацию на интерфейсах. Интерфейс, подключенный к магистральному провайдеру, получает адрес по DHCP. Настройте маршрут по умолчанию, если это необходимо.</p>
+
+    <h3>Как делать?</h3>
+    <p>Просмотр существующих интерфейсов выполняется командой:</p>
+    <pre><code>ip a</code></pre>
+
+    <div class="figure-placeholder">
+        [Место для изображения: Вывод команды ip a с выделением имени интерфейса (ensXX) и MAC-адреса]
+    </div>
+
+    <p>На рисунке красным цветом выделено название интерфейса в формате <code class="inline">ensXX</code> и его MAC-адрес в формате <code class="inline">XX:XX:XX:XX:XX:XX</code> (в примере они могут отличаться). Чтобы понять, какой интерфейс куда настроен, необходимо ориентироваться по их MAC-адресам. В настройках виртуальной машины (раздел сетевых интерфейсов) можно увидеть MAC-адрес и сеть (Bridge), к которой подключен сетевой интерфейс.</p>
+
+    <p>Чтобы интерфейс, подключенный к магистральному провайдеру, получал адрес по DHCP, необходимо в конфигурационном файле <code class="inline">/etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;/options</code> в параметре <code class="inline">BOOTPROTO</code> указать значение <code class="inline">dhcp</code>:</p>
+
+    <div class="figure-placeholder">
+        [Место для изображения: Содержимое файла /etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;/options с параметром BOOTPROTO=dhcp]
+    </div>
+
+    <p>Для применения настроек необходимо перезагрузить службу <code class="inline">network</code> командой:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>Проверка IP-адреса осуществляется командой:</p>
+        <pre><code>ip -c a</code></pre>
+    </div>
+    <!-- ПРОДОЛЖЕНИЕ ЗАДАНИЯ 1 (Раздел "Настройка доступа к сети Интернет") -->
+    <div class="check-box">
+        <h4>Как проверить? (продолжение)</h4>
+        <ul>
+            <li>Проверка IP-адреса осуществляется командой: <code class="inline">ip -c a</code></li>
+            <li>Проверка IP-адреса шлюза по умолчанию осуществляется командой: <code class="inline">ip -c r</code></li>
+            <li>Проверка доступа к сети Интернет осуществляется утилитой: <code class="inline">ping</code></li>
+        </ul>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: ISP.
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://www.altlinux.org/Etcnet" target="_blank">Подсказки пользователю /etc/net</a></li>
+                <li><a href="https://www.altlinux.org/Etcnet_start" target="_blank">На серверах вместо Network Manager удобнее использовать сетевой менеджер Etcnet</a></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- ЗАДАНИЕ 2 -->
+    <h2>Задание 2. Настройка интерфейсов в сторону HQ-RTR и BR-RTR</h2>
+    <p>Настройте интерфейс в сторону HQ-RTR и BR-RTR:</p>
+    <ul>
+        <li>настройте интерфейс в сторону <strong>HQ-RTR</strong>, интерфейс подключен к сети <code class="inline">172.16.1.0/28</code>;</li>
+        <li>настройте интерфейс в сторону <strong>BR-RTR</strong>, интерфейс подключен к сети <code class="inline">172.16.2.0/28</code>.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Для каждого интерфейса необходимо в директории <code class="inline">/etc/net/ifaces/</code> создать каталог с именем данного интерфейса, используя команду:</p>
+    <pre><code>mkdir /etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;</code></pre>
+
+    <p>Далее в директории <code class="inline">/etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;/</code> необходимо создать конфигурационный файл <code class="inline">options</code> с минимально необходимыми параметрами:</p>
+    <ul>
+        <li><code class="inline">TYPE=eth</code> — указывает на тип интерфейса (Ethernet);</li>
+        <li><code class="inline">BOOTPROTO=static</code> — означает настройку статических параметров.</li>
+    </ul>
+
+    <p>Затем опишите содержимое конфигурационного файла <code class="inline">ipv4address</code> для каждого интерфейса, используя текстовый редактор <code class="inline">vim</code> или <code class="inline">nano</code>:</p>
+    <pre><code>vim /etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;/ipv4address
+# Внутри файла укажите:
+&lt;IP-адрес&gt;/&lt;Префикс&gt;</code></pre>
+
+    <p>Для применения настроек необходимо перезагрузить службу <code class="inline">network</code> командой:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>1. Просмотр существующих интерфейсов выполняется командой:</p>
+    <pre><code>ip -c a</code></pre>
+
+    <p>2. Создание директории для конкретного интерфейса выполняется утилитой <code class="inline">mkdir</code>:</p>
+    <pre><code>mkdir /etc/net/ifaces/ens20
+mkdir /etc/net/ifaces/ens21</code></pre>
+
+    <p>3. Создание файла <code class="inline">options</code> для конкретного интерфейса выполняется с использованием текстового редактора <code class="inline">vim</code> и указания необходимых параметров:</p>
+    <pre><code>vim /etc/net/ifaces/ens20/options
+vim /etc/net/ifaces/ens21/options</code></pre>
+
+    <div class="figure-placeholder">
+        [Место для изображения: Пример содержимого файлов options для интерфейсов ens20 и ens21]
+    </div>
+
+    <p>4. Создание файла <code class="inline">ipv4address</code> для конкретного интерфейса выполняется утилитой <code class="inline">echo</code> с указанием соответствующих IPv4-адресов:</p>
+    <pre><code>echo "172.16.1.1/28" &gt; /etc/net/ifaces/ens20/ipv4address
+echo "172.16.2.1/28" &gt; /etc/net/ifaces/ens21/ipv4address</code></pre>
+
+    <p>5. Для применения настроек перезагрузите службу <code class="inline">network</code>:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>Проверка IP-адреса осуществляется командой:</p>
+        <pre><code>ip -c a</code></pre>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: ISP.
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://www.altlinux.org/Etcnet" target="_blank">Подсказки пользователю /etc/net</a></li>
+                <li><a href="https://www.altlinux.org/Etcnet_start" target="_blank">На серверах вместо Network Manager удобнее использовать сетевой менеджер Etcnet</a></li>
+            </ul>
+        </div>
+    </div>
+    <!-- ЗАДАНИЕ 3 (Раздел "Настройка доступа к сети Интернет") -->
+    <h2>Задание 3. Настройка динамической сетевой трансляции портов (NAT) на ISP</h2>
+    <p>На ISP настройте динамическую сетевую трансляцию портов для доступа к сети Интернет <strong>HQ-RTR</strong> и <strong>BR-RTR</strong>.</p>
+
+    <h3>Как делать?</h3>
+    <p>Для того чтобы устройство ISP могло пересылать пакеты с интерфейса на интерфейс, необходимо включить пересылку пакетов (forwarding — передача транзитных пакетов между сетевыми интерфейсами). Для этого следует в конфигурационном файле <code class="inline">/etc/net/sysctl.conf</code> в параметре <code class="inline">net.ipv4.ip_forward = 0</code> заменить значение с <code class="inline">0</code> на <code class="inline">1</code>.</p>
+
+    <p>Для применения настроек необходимо перезагрузить службу <code class="inline">network</code> командой:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <p>Для динамической сетевой трансляции можно использовать <code class="inline">iptables</code>. В случае использования в качестве ОС на ВМ ISP «JeOS» необходимо установить пакет <code class="inline">iptables</code>, предварительно обновив список пакетов:</p>
+    <pre><code>apt-get update
+apt-get install iptables</code></pre>
+
+    <p>Реализацию сетевой трансляции адресов с помощью <code class="inline">iptables</code> можно выполнить одной командой:</p>
+    <pre><code>iptables -t nat -A POSTROUTING -o &lt;ИМЯ_ВНЕШНЕГО_ИНТЕРФЕЙСА&gt; -j MASQUERADE</code></pre>
+
+    <h4>Описание параметров команды:</h4>
+    <ul>
+        <li><code class="inline">&lt;ИМЯ_ВНЕШНЕГО_ИНТЕРФЕЙСА&gt;</code> — внешний интерфейс, смотрящий в сторону магистрального провайдера;</li>
+        <li><code class="inline">-t</code> (<code class="inline">--table</code>) — выбор таблицы (в данном случае это таблица <code class="inline">nat</code>);</li>
+        <li><code class="inline">-A</code> (<code class="inline">--append</code>) — добавление правила в конец указанной цепочки (<code class="inline">POSTROUTING</code>);</li>
+        <li><code class="inline">-o</code> (<code class="inline">--out-interface</code>) — исходящий сетевой интерфейс;</li>
+        <li><code class="inline">-j</code> (<code class="inline">--jump</code>) — действие, которое будет выполняться этим правилом (<code class="inline">MASQUERADE</code>).</li>
+    </ul>
+
+    <p>Сохраните все изменения в файл конфигурации:</p>
+    <pre><code>iptables-save &gt;&gt; /etc/sysconfig/iptables</code></pre>
+
+    <p>Далее необходимо запустить и добавить в автозагрузку службу <code class="inline">iptables</code>:</p>
+    <pre><code>systemctl enable --now iptables</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>1. Включить функцию пересылки пакетов между интерфейсами:</p>
+    <pre><code>sed -i "s/net.ipv4.ip_forward = 0/net.ipv4.ip_forward = 1/g" /etc/net/sysctl.conf</code></pre>
+
+    <p>2. Для применения настроек перезагрузить службу <code class="inline">network</code>:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <p>3. Обновить список пакетов и установить пакет <code class="inline">iptables</code>:</p>
+    <pre><code>apt-get update
+apt-get install -y iptables</code></pre>
+
+    <p>4. Создать правила трансляции адресов для доступа к сети Интернет <code class="inline">HQ-RTR</code> и <code class="inline">BR-RTR</code>:</p>
+    <pre><code>iptables -t nat -A POSTROUTING -s 172.16.1.0/28 -o ens19 -j MASQUERADE
+iptables -t nat -A POSTROUTING -s 172.16.2.0/28 -o ens19 -j MASQUERADE</code></pre>
+
+    <p>5. Сохранить созданные правила и запустить службу <code class="inline">iptables</code> с добавлением в автозагрузку:</p>
+    <pre><code>iptables-save &gt;&gt; /etc/sysconfig/iptables
+systemctl enable --now iptables</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Проверить включение функции пересылки пакетов:</p>
+        <pre><code>sysctl net.ipv4.ip_forward</code></pre>
+        <p>2. Проверить наличие правила в таблице <code class="inline">nat</code> в цепочке <code class="inline">POSTROUTING</code>:</p>
+        <pre><code>iptables -t nat -L -n -v</code></pre>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: ISP.
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://www.altlinux.org/Etcnet" target="_blank">Подсказки пользователю /etc/net</a></li>
+                <li><a href="https://www.altlinux.org/Etcnet_start" target="_blank">На серверах вместо Network Manager удобнее использовать сетевой менеджер Etcnet</a></li>
+                <li><a href="https://altlinux.org" target="_blank">Конфигурирование файрвола при помощи iptables</a></li>
+                <li><a href="https://www.altlinux.org/Firewall_start" target="_blank">Сетевой экран Iptables</a></li>
+                <li><a href="https://wiki.archlinux.org/title/Iptables_(Русский)" target="_blank">Iptables — утилита командной строки (ArchWiki)</a></li>
+            </ul>
+        </div>
+    </div>
+    <!-- ЗАДАНИЕ 4 (Раздел "Настройка доступа к сети Интернет") -->
+    <h2>Задание 4. Настройка адресации на интерфейсах HQ-RTR и BR-RTR</h2>
+    <p>Настройте адресацию на интерфейсах:</p>
+    <ul>
+        <li>настройте интерфейс на <strong>HQ-RTR</strong> в сторону ISP, интерфейс подключен к сети <code class="inline">172.16.1.0/28</code>;</li>
+        <li>настройте интерфейс на <strong>BR-RTR</strong> в сторону ISP, интерфейс подключен к сети <code class="inline">172.16.2.0/28</code>.</li>
+    </ul>
+
+    <h3>Пример описания настроек на виртуальных машинах экзаменационного стенда</h3>
+    <p>Создание интерфейса с последующим назначением IP-адреса, создание сервис-инстанса на порту с указанием нетегированного трафика и конкретного интерфейса:</p>
+    <pre><code>hq-rtr(config)#interface isp
+hq-rtr(config-if)#description "ISP"
+hq-rtr(config-if)#ip address 172.16.1.2/28
+hq-rtr(config-if)#exit
+hq-rtr(config)#ip route 0.0.0.0/0 172.16.1.1
+hq-rtr(config)#port ge0
+hq-rtr(config-port)#service-instance ge0/isp
+hq-rtr(config-service-instance)#encapsulation untagged
+hq-rtr(config-service-instance)#connect ip interface isp
+hq-rtr(config-service-instance)#exit
+hq-rtr(config-port)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Проверка осуществляется командами привилегированного режима:</p>
+        <pre><code>show ip interface brief
+show ip route</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команд show ip interface brief и show ip route на EcoRouterOS]
+        </div>
+        <p>2. Проверка доступности шлюза по умолчанию и доступа в сеть Интернет:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка доступности шлюза по умолчанию и сети Интернет (ping)]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах с ОС «EcoRouterOS»: HQ-RTR, BR-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            <strong>2 курс:</strong> Операционные системы и среды; Компьютерные сети.<br>
+            <strong>3 курс:</strong> Организация, принципы построения и функционирования компьютерных сетей; Программное обеспечение компьютерных сетей; Организация администрирования компьютерных систем и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> Знание IPv4-адресации необходимо для:
+        <ul>
+            <li><strong>сетевой конфигурации:</strong> правильной настройки и управления устройствами в сети;</li>
+            <li><strong>понимания сетевой архитектуры:</strong> формирования сетевых топологий и маршрутов;</li>
+            <li><strong>устранения неполадок:</strong> диагностики и решения проблем с подключением;</li>
+            <li><strong>безопасности:</strong> настройки брандмауэров и контроля доступа.</li>
+        </ul>
+    </div>
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Создание локальных учетных записей</h1>
+
+    <h2>Задание 1. Создание пользователя sshuser на серверах HQ-SRV и BR-SRV</h2>
+    <p>Создайте пользователя <code class="inline">sshuser</code> на серверах <strong>HQ-SRV</strong> и <strong>BR-SRV</strong> со следующими параметрами:</p>
+    <ul>
+        <li>пароль пользователя <code class="inline">sshuser</code> — <code class="inline">P@ssw0rd</code>;</li>
+        <li>идентификатор пользователя (UID) — <code class="inline">2026</code>;</li>
+        <li>пользователь <code class="inline">sshuser</code> должен иметь возможность запускать <code class="inline">sudo</code> без ввода пароля.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Во время создания учетных записей на ОС «Альт» создается пользователь <code class="inline">sshuser</code> с идентификатором <code class="inline">2026</code>, после чего задается пароль <code class="inline">P@ssw0rd</code>. Затем запускается файл редактирования <code class="inline">sudo</code>, где необходимо раскомментировать строку, позволяющую пользователям, входящим в группу <code class="inline">wheel</code>, выполнять через <code class="inline">sudo</code> любую команду с любого компьютера, не запрашивая их пароль.</p>
+
+    <p>1. Создать пользователя с явным указанием UID можно с помощью команды:</p>
+    <pre><code>useradd &lt;ИМЯ_ПОЛЬЗОВАТЕЛЯ&gt; -u &lt;UID&gt;</code></pre>
+
+    <p>2. Задать пароль пользователю можно с помощью утилиты <code class="inline">passwd</code> (в результате запуска необходимо ввести пароль, а затем подтвердить его):</p>
+    <pre><code>passwd &lt;ИМЯ_ПОЛЬЗОВАТЕЛЯ&gt;</code></pre>
+
+    <p>3. Для редактирования <code class="inline">sudo</code> можно воспользоваться командой <code class="inline">visudo</code> или явно открыть файл <code class="inline">/etc/sudoers</code> в текстовом редакторе <code class="inline">vim</code> или <code class="inline">nano</code>, после чего следует найти или добавить и раскомментировать строку:</p>
+    <pre><code>WHEEL_USERS ALL=(ALL:ALL) NOPASSWD: ALL</code></pre>
+
+    <p>4. Добавить пользователя в группу можно с помощью команды:</p>
+    <pre><code>gpasswd -a &lt;ИМЯ_ПОЛЬЗОВАТЕЛЯ&gt; &lt;ИМЯ_ГРУППЫ&gt;</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>1. Создать пользователя <code class="inline">sshuser</code> с явным указанием UID со значением <code class="inline">2026</code>:</p>
+    <pre><code>useradd sshuser -u 2026</code></pre>
+
+    <p>2. Задать пароль для пользователя <code class="inline">sshuser</code> с помощью утилиты <code class="inline">passwd</code>:</p>
+    <pre><code>passwd sshuser</code></pre>
+    <div class="figure-placeholder">
+        [Место для изображения: Процесс установки и подтверждения пароля командой passwd sshuser]
+    </div>
+
+    <p>3. Добавить пользователя <code class="inline">sshuser</code> в группу <code class="inline">wheel</code>:</p>
+    <pre><code>usermod -aG wheel sshuser</code></pre>
+
+    <p>4. Добавить строку в конфигурационный файл <code class="inline">/etc/sudoers</code>, позволяющую пользователю выполнять через <code class="inline">sudo</code> любую команду без пароля:</p>
+    <pre><code>echo "sshuser ALL=(ALL:ALL) NOPASSWD: ALL" &gt;&gt; /etc/sudoers</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Выполнить вход из-под пользователя <code class="inline">sshuser</code> с паролем <code class="inline">P@ssw0rd</code> и с помощью утилиты <code class="inline">id</code> посмотреть UID:</p>
+        <pre><code>id</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды id для пользователя sshuser с UID 2026]
+        </div>
+        <p>2. Попытаться перейти в режим суперпользователя, используя <code class="inline">sudo</code> без ввода пароля:</p>
+        <pre><code>sudo su -</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Успешный переход в режим суперпользователя через sudo без запроса пароля]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: HQ-SRV и BR-SRV.
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://altlinux.org" target="_blank">Особенности sudo в дистрибутивах ALT Linux</a></li>
+                <li><a href="https://www.altlinux.org/Control" target="_blank">Управление доступом к службам: подсистема control</a></li>
+                <li><a href="https://www.altlinux.org/Управление_пользователями" target="_blank">Управление пользователями в ОС «Альт»</a></li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> Управление пользователями в Linux включает в себя несколько ключевых аспектов:
+        <ul>
+            <li><strong>создание и удаление пользователей:</strong> для создания новых пользователей используется команда <code class="inline">useradd</code>, а для удаления — <code class="inline">userdel</code>. Эти команды позволяют задавать параметры, такие как домашний каталог и оболочка;</li>
+            <li><strong>управление паролями:</strong> команда <code class="inline">passwd</code> используется для установки и изменения паролей пользователей. Это важный аспект безопасности системы;</li>
+            <li><strong>группы пользователей:</strong> пользователи могут быть организованы в группы для упрощения управления правами доступа. Команды <code class="inline">groupadd</code>, <code class="inline">groupdel</code> и <code class="inline">usermod</code> позволяют создавать, удалять и изменять группы;</li>
+            <li><strong>права доступа:</strong> в Linux используется модель прав доступа, основанная на владельцах, группах и других пользователях. Команды <code class="inline">chmod</code>, <code class="inline">chown</code> и <code class="inline">chgrp</code> позволяют управлять правами доступа к файлам и каталогам;</li>
+            <li><strong>просмотр информации о пользователях:</strong> команды <code class="inline">cat /etc/passwd</code> и <code class="inline">cat /etc/group</code> позволяют просматривать информацию о пользователях и группах. Команда <code class="inline">id</code> показывает идентификаторы пользователя и группы;</li>
+            <li><strong>управление сеансами:</strong> команды <code class="inline">who</code>, <code class="inline">w</code> и <code class="inline">last</code> позволяют отслеживать активные сеансы пользователей и историю входов.</li>
+        </ul>
+    </div>
+    <!-- ЗАДАНИЕ 2 (Раздел "Создание локальных учетных записей") -->
+    <h2>Задание 2. Создание пользователя net_admin на маршрутизаторах HQ-RTR и BR-RTR</h2>
+    <p>Создайте пользователя <code class="inline">net_admin</code> на маршрутизаторах <strong>HQ-RTR</strong> и <strong>BR-RTR</strong> со следующими параметрами:</p>
+    <ul>
+        <li>пользователь <code class="inline">net_admin</code> с паролем <code class="inline">P@ssw0rd</code>;</li>
+        <li>при настройке ОС на базе Linux нужно запускать <code class="inline">sudo</code> без ввода пароля;</li>
+        <li>при настройке ОС, отличных от Linux, пользователь должен обладать максимальными привилегиями.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Во время создания учетных записей на EcoRouterOS создается пользователь <code class="inline">net_admin</code>, после чего задается пароль <code class="inline">P@ssw0rd</code>. Затем созданному ранее пользователю присваиваются привилегии (роль) администратора.</p>
+
+    <p>1. Создать пользователя можно из режима администрирования (<code class="inline">conf t</code>) при помощи команды:</p>
+    <pre><code>username &lt;ИМЯ_ПОЛЬЗОВАТЕЛЯ&gt;</code></pre>
+
+    <p>2. Задать пароль для пользователя можно из режима конфигурирования пользователя (перейти в него можно, использовав <code class="inline">username &lt;ИМЯ_ПОЛЬЗОВАТЕЛЯ&gt;</code>) с помощью команды:</p>
+    <pre><code>password &lt;ПАРОЛЬ&gt;</code></pre>
+
+    <p>3. Задать необходимую роль для пользователя можно из режима конфигурирования пользователя с помощью команды:</p>
+    <pre><code>role &lt;РОЛЬ&gt;</code></pre>
+
+    <p>Доступные роли:</p>
+    <ul>
+        <li><code class="inline">admin</code> — права администратора;</li>
+        <li><code class="inline">helpdesk</code> — привилегия поддержки;</li>
+        <li><code class="inline">noc</code> — привилегии оператора.</li>
+    </ul>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <pre><code>hq-rtr(config)#username net_admin
+hq-rtr(config-user)#password P@ssw0rd
+hq-rtr(config-user)#role admin
+hq-rtr(config-user)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Выполнить вход из-под пользователя <code class="inline">net_admin</code> с паролем <code class="inline">P@ssw0rd</code>.</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Вход в систему под учетной записью net_admin]
+        </div>
+        <p>2. Проверить роль, заданную для пользователя <code class="inline">net_admin</code>, можно, использовав команду привилегированного режима:</p>
+        <pre><code>show users localdb</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show users localdb с ролью admin]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: HQ-RTR и BR-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети.
+        </div>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка коммутации, если HQ-SW — виртуальная машина</h1>
+
+    <h2>Задание 1. Настройка коммутации в сегменте HQ (Open vSwitch)</h2>
+    <p>Настройте коммутацию в сегменте HQ следующим образом:</p>
+    <ul>
+        <li>трафик <strong>HQ-SRV</strong> должен принадлежать <strong>VLAN 100</strong>;</li>
+        <li>трафик <strong>HQ-CLI</strong> должен принадлежать <strong>VLAN 200</strong>;</li>
+        <li>предусмотрите возможность передачи трафика управления в <strong>VLAN 999</strong>;</li>
+        <li>реализуйте на <strong>HQ-RTR</strong> маршрутизацию трафика всех указанных VLAN с использованием одного сетевого адаптера ВМ / физического порта;</li>
+        <li>сведения о настройке коммутации внесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Убедитесь, что службы <code class="inline">ovs-vswitchd</code> и <code class="inline">ovsdb-server</code> запущены, интерфейсы ovs включены и переведены в режим manual. Для этого необходимо установить <code class="inline">openvswitch</code> командой <code class="inline">apt-get install openvswitch</code>, после чего добавить службу в автозагрузку:</p>
+    <pre><code>systemctl enable --now openvswitch</code></pre>
+
+    <p>Для всех интерфейсов должны быть созданы свои директории в <code class="inline">/etc/net/ifaces/</code> и файл <code class="inline">/etc/net/ifaces/&lt;ИМЯ_ИНТЕРФЕЙСА&gt;/options</code>, в котором прописано <code class="inline">TYPE=eth</code>.</p>
+    <p>После этого перезагрузите <code class="inline">network</code> командой:</p>
+    <pre><code>systemctl restart network</code></pre>
+
+    <p>Сверку соответствия сетям рекомендуется проводить по MAC-адресам.</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Сверка интерфейсов и MAC-адресов на виртуальной машине HQ-SW]
+    </div>
+
+    <p>На конкретном стенде интерфейс <code class="inline">ens3</code> подключен к <strong>HQ-RTR</strong>, <code class="inline">ens4</code> — к <strong>HQ-SRV</strong>, интерфейс <code class="inline">ens5</code> — к <strong>HQ-CLI</strong>. Таким образом, интерфейс <code class="inline">ens3</code> будет выполнять роль «trunk», <code class="inline">ens4</code> — тегировать VLAN 100, <code class="inline">ens5</code> — тегировать VLAN 200.</p>
+
+    <p>1. Создать мост:</p>
+    <pre><code>ovs-vsctl add-br SW</code></pre>
+
+    <p>2. Добавить в мост транковый интерфейс:</p>
+    <pre><code>ovs-vsctl add-port SW ens3 trunk=100,200,999</code></pre>
+
+    <p>3. Добавить в мост интерфейс доступа для HQ-SRV (VLAN 100):</p>
+    <pre><code>ovs-vsctl add-port SW ens4 tag=100</code></pre>
+
+    <p>4. Добавить в мост интерфейс доступа для HQ-CLI (VLAN 200):</p>
+    <pre><code>ovs-vsctl add-port SW ens5 tag=200</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <pre><code>ovs-vsctl show</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды ovs-vsctl show со структурой моста SW и портов]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На HQ-SW.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно — Преимущества Open vSwitch:</strong>
+        <ul>
+            <li><strong>масштабируемость:</strong> Open vSwitch (OVS) поддерживает большое количество виртуальных машин и сетевых интерфейсов, что делает его идеальным для облачных и виртуализированных сред;</li>
+        </ul>
+    </div>
+    <!-- ПРОДОЛЖЕНИЕ ПРЕДЫДУЩЕГО РАЗДЕЛА (Преимущества Open vSwitch) -->
+    <div class="info-box">
+        <ul>
+            <li><strong>гибкость и расширяемость:</strong> OVS можно настраивать и расширять с помощью различных плагинов и модулей, что позволяет адаптировать его под специфические требования сети;</li>
+            <li><strong>поддержка виртуальных сетей:</strong> OVS позволяет создавать сложные виртуальные сетевые топологии, включая VLAN, VXLAN и GRE, что упрощает управление сетевыми ресурсами;</li>
+            <li><strong>мониторинг и диагностика:</strong> OVS предоставляет мощные инструменты для мониторинга трафика и диагностики сетевых проблем, что облегчает администрирование и оптимизацию сети;</li>
+            <li><strong>интеграция с контейнерами:</strong> OVS хорошо работает с контейнерными технологиями, такими как Docker и Kubernetes, обеспечивая эффективное управление сетевыми ресурсами в контейнеризованных приложениях;</li>
+            <li><strong>поддержка QoS:</strong> Open vSwitch позволяет настраивать политику качества обслуживания (QoS), что помогает управлять пропускной способностью и приоритизировать трафик;</li>
+            <li><strong>безопасность:</strong> OVS поддерживает различные механизмы безопасности, включая фильтрацию трафика и контроль доступа, что повышает уровень защиты сети.</li>
+        </ul>
+        <p>Эти преимущества делают Open vSwitch мощным инструментом для управления виртуальными сетями в современных IT-инфраструктурах.</p>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://openvswitch.org" target="_blank">Официальная документация Open vSwitch</a></li>
+                <li><a href="https://altlinux.org" target="_blank">Настройка openvswitch из etcnet</a></li>
+                <li><a href="https://habr.com" target="_blank">О настройке Open vSwitch непростым языком (Habr)</a></li>
+            </ul>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            На учебной и производственной практике.<br>
+            <strong>2 курс:</strong> Компьютерные сети.<br>
+            <strong>3 курс:</strong> Организация, принципы построения и функционирования компьютерных сетей.
+        </div>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка коммутации, если HQ-SW не является виртуальной машиной</h1>
+
+    <h2>Задание 1. Настройка портов доступа на уровне гипервизора</h2>
+    <p>Настройте коммутацию в сегменте HQ следующим образом:</p>
+    <ul>
+        <li>трафик <strong>HQ-SRV</strong> должен принадлежать <strong>VLAN 100</strong>;</li>
+        <li>трафик <strong>HQ-CLI</strong> должен принадлежать <strong>VLAN 200</strong>;</li>
+        <li>предусмотреть возможность передачи трафика управления в <strong>VLAN 999</strong>;</li>
+        <li>реализовать на <strong>HQ-RTR</strong> маршрутизацию трафика всех указанных VLAN с использованием одного сетевого адаптера ВМ / физического порта;</li>
+        <li>сведения о настройке коммутации внесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Поскольку данный вариант не подразумевает использование в качестве HQ-SW выделенной виртуальной машины, необходимо на конечных устройствах настроить порты доступа на уровне гипервизора, например, «Альт Виртуализация» (редакция PVE).</p>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>1. Настройка порта доступа для виртуальной машины <strong>HQ-SRV</strong> с указанием VID — 100:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Настройка VLAN Tag 100 в свойствах сетевого адаптера ВМ HQ-SRV на гипервизоре]
+    </div>
+
+    <p>2. Настройка порта доступа для виртуальной машины <strong>HQ-CLI</strong> с указанием VID — 200:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Настройка VLAN Tag 200 в свойствах сетевого адаптера ВМ HQ-CLI на гипервизоре]
+    </div>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>Средствами утилиты <code class="inline">ping</code> проверить связность с <strong>HQ-SRV</strong> до <strong>HQ-RTR</strong>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Успешный ping с узла HQ-SRV до шлюза HQ-RTR]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: гипервизор (порты доступа).
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://altlinux.org" target="_blank">PVE поддерживает настройку VLAN для гостевых систем «из коробки»</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            <strong>2 курс:</strong> Компьютерные сети.<br>
+            <strong>3 курс:</strong> Организация, принципы построения и функционирования компьютерных сетей; Программное обеспечение компьютерных сетей; Организация администрирования компьютерных систем и далее.
+        </div>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка безопасного удаленного доступа</h1>
+
+    <h2>Задание 1. Настройка SSH на серверах HQ-SRV и BR-SRV</h2>
+    <p>Настройте безопасный удаленный доступ на серверах <strong>HQ-SRV</strong> и <strong>BR-SRV</strong>:</p>
+    <ul>
+        <li>для подключения используйте порт <code class="inline">2026</code>;</li>
+        <li>разрешите подключения исключительно пользователю <code class="inline">sshuser</code>;</li>
+        <li>ограничьте количество попыток входа до двух;</li>
+        <li>настройте баннер <code class="inline">Authorized access only</code>.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>Редактируем конфигурационный файл OpenSSH, расположенный по пути <code class="inline">/etc/openssh/sshd_config</code>, текстовым редактором <code class="inline">vim</code>. Находим следующие параметры и приводим их к следующему виду:</p>
+    <!-- ПРОДОЛЖЕНИЕ РАЗДЕЛА "Настройка безопасного удаленного доступа" -->
+    <div class="figure-placeholder">
+        [Место для изображения: Фрагмент файла /etc/openssh/sshd_config с заданными параметрами]
+    </div>
+
+    <h4>Описание параметров конфигурации:</h4>
+    <ul>
+        <li><code class="inline">Port 2026</code> — порт, на котором следует ожидать запросы на соединение (значение по умолчанию — 22);</li>
+        <li><code class="inline">AllowUsers sshuser</code> — список имен пользователей через пробел. Если параметр определен, регистрация в системе будет разрешена только пользователям, чьи имена соответствуют одному из шаблонов;</li>
+        <li><code class="inline">MaxAuthTries 2</code> — ограничение на число попыток идентифицировать себя в течение одного соединения;</li>
+        <li><code class="inline">Banner /etc/openssh/banner</code> — содержимое указанного файла будет отправлено удаленному пользователю прежде, чем будет разрешена аутентификация.</li>
+    </ul>
+
+    <p>Редактируем баннер, а именно файл по пути <code class="inline">/etc/openssh/banner</code>, и добавляем в него содержимое <code class="inline">Authorized access only</code>:</p>
+    <pre><code>echo "Authorized access only" &gt; /etc/openssh/banner</code></pre>
+
+    <p>Для применения всех изменений необходимо перезапустить службу <code class="inline">sshd</code> командой:</p>
+    <pre><code>systemctl restart sshd</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Попытаться подключиться не из-под пользователя <code class="inline">sshuser</code>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Попытка SSH-подключения под другим пользователем (отказ в доступе)]
+        </div>
+        <p>2. Попытаться подключиться под пользователем <code class="inline">sshuser</code> (на порт 2026):</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Успешное подключение пользователя sshuser на порт 2026 с отображением баннера]
+        </div>
+        <p>3. Попытаться подключиться под пользователем <code class="inline">sshuser</code> на стандартный порт SSH (22):</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Отказ в соединении при подключении на стандартный 22-й порт]
+        </div>
+        <p>4. Попытаться подключиться под пользователем <code class="inline">sshuser</code> с указанием неверных паролей более чем 2 раза:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Разрыв соединения после превышения лимита попыток ввода пароля]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На серверах: HQ-SRV и BR-SRV.
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети и далее.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://www.altlinux.org/SSH" target="_blank">Создание и настройка входа через SSH (ALT Linux Wiki)</a></li>
+                <li><a href="https://www.altlinux.org/Доступ_по_SSH" target="_blank">Доступ по SSH (ALT Linux Wiki)</a></li>
+                <li><a href="https://opennet.ru" target="_blank">MAN sshd_config (OpenNET)</a></li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong> SSH (Secure Shell) — это сетевой протокол, который обеспечивает безопасный доступ к удаленным системам. Ключевые преимущества SSH:
+        <ul>
+            <li><strong>безопасность:</strong> SSH шифрует данные, передаваемые между клиентом и сервером, защищая их от перехвата;</li>
+            <li><strong>аутентификация:</strong> поддержка как парольной аутентификации, так и аутентификации с помощью ключей, что повышает уровень безопасности;</li>
+            <li><strong>удаленное управление:</strong> позволяет администраторам безопасно управлять серверами и другими устройствами из любого места;</li>
+            <li><strong>создание туннелей:</strong> возможность перенаправления сетевого трафика (SSH-туннели) обеспечивает безопасность для других протоколов;</li>
+            <li><strong>поддержка сценариев:</strong> SSH позволяет автоматизировать задачи через скрипты, что упрощает администрирование.</li>
+        </ul>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка на маршрутизаторах IP-туннеля с использованием технологии GRE</h1>
+
+    <h2>Задание 1. Конфигурирование GRE-туннеля между HQ-RTR и BR-RTR</h2>
+    <p>Между офисами HQ и BR на маршрутизаторах <strong>HQ-RTR</strong> и <strong>BR-RTR</strong> необходимо сконфигурировать IP-туннель:</p>
+    <ul>
+        <li>на выбор технологии GRE или IP in IP;</li>
+        <li>сведения о туннеле занесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Для создания интерфейса GRE-туннеля на ОС «EcoRouterOS» создается интерфейс <code class="inline">tunnel.&lt;№&gt;</code>, для этого из режима администрирования (<code class="inline">conf t</code>) используется команда:</p>
+    <pre><code>interface tunnel.&lt;№&gt;</code></pre>
+
+    <p>2. После чего интерфейсу назначается IP-адрес (в режиме конфигурирования туннельного интерфейса):</p>
+    <pre><code>ip address &lt;IP-адрес&gt;/&lt;Префикс&gt;</code></pre>
+
+    <p>3. Затем выставляется параметр <code class="inline">ip tunnel</code>, в котором необходимо указать адрес источника и назначения, а также режим работы туннеля (должен быть выбран <code class="inline">gre</code>):</p>
+    <pre><code>ip tunnel &lt;IP-адрес_ИСТОЧНИКА&gt; &lt;IP-адрес_НАЗНАЧЕНИЯ&gt; mode gre</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>Настройка маршрутизатора <strong>HQ-RTR</strong>:</p>
+    <pre><code>hq-rtr(config)#interface tunnel.0
+hq-rtr(config-if-tunnel)#description "GRE"
+hq-rtr(config-if-tunnel)#ip address 10.10.10.1/30
+hq-rtr(config-if-tunnel)#ip tunnel 172.16.1.2 172.16.2.2 mode gre
+hq-rtr(config-if-tunnel)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <p>Настройка маршрутизатора <strong>BR-RTR</strong>:</p>
+    <pre><code>br-rtr(config)#interface tunnel.0
+br-rtr(config-if-tunnel)#description "GRE"
+br-rtr(config-if-tunnel)#ip address 10.10.10.2/30
+br-rtr(config-if-tunnel)#ip tunnel 172.16.2.2 172.16.1.2 mode gre
+br-rtr(config-if-tunnel)#exit
+br-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Выполнить команду из привилегированного режима:</p>
+        <pre><code>show interface tunnel.&lt;№&gt;</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show interface tunnel.0 на EcoRouterOS]
+        </div>
+        <p>2. Средствами утилиты <code class="inline">ping</code> проверить связность с противоположной стороной туннеля:</p>
+    <!-- ПРОДОЛЖЕНИЕ РАЗДЕЛА "Настройка на маршрутизаторах IP-туннеля с использованием технологии GRE" -->
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка связность с противоположной стороной GRE-туннеля утилитой ping]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: HQ-RTR и BR-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Компьютерные сети и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно — Применение GRE:</strong>
+        <ul>
+            <li><strong>связывание удаленных сетей:</strong> GRE часто используется для создания соединений между офисами, находящимися в разных местах;</li>
+            <li><strong>виртуальные частные сети (VPN):</strong> можно использовать в сочетании с IPsec для создания защищенных VPN-соединений;</li>
+            <li><strong>тестирование и лабораторные сценарии:</strong> GRE может быть использован для имитации различных сетевых топологий и конфигураций.</li>
+        </ul>
+        <p>Таким образом, GRE-туннели являются эффективным способом инкапсуляции и передачи данных в различных сетевых сценариях.</p>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка на маршрутизаторах IP-туннеля с использованием технологии IP in IP</h1>
+
+    <h2>Задание 1. Конфигурирование IP-in-IP-туннеля между HQ-RTR и BR-RTR</h2>
+    <p>Между офисами HQ и BR на маршрутизаторах <strong>HQ-RTR</strong> и <strong>BR-RTR</strong> необходимо сконфигурировать IP-туннель:</p>
+    <ul>
+        <li>на выбор технологии GRE или IP in IP;</li>
+        <li>сведения о туннеле занесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Для создания интерфейса IP-in-IP-туннеля на ОС «EcoRouterOS» создается интерфейс <code class="inline">tunnel.&lt;№&gt;</code>, для этого из режима администрирования (<code class="inline">conf t</code>) используется команда:</p>
+    <pre><code>interface tunnel.&lt;№&gt;</code></pre>
+
+    <p>2. После чего интерфейсу назначается IP-адрес (в режиме конфигурирования туннельного интерфейса):</p>
+    <pre><code>ip address &lt;IP-адрес&gt;/&lt;Префикс&gt;</code></pre>
+
+    <p>3. Выставляется значение MTU (в режиме конфигурирования туннельного интерфейса):</p>
+    <pre><code>ip mtu &lt;значение_MTU&gt;</code></pre>
+
+    <p>4. Затем выставляется параметр <code class="inline">ip tunnel</code>, в котором необходимо указать адрес источника и назначения, а также режим работы туннеля (должен быть выбран <code class="inline">ipip</code>):</p>
+    <pre><code>ip tunnel &lt;IP-адрес_ИСТОЧНИКА&gt; &lt;IP-адрес_НАЗНАЧЕНИЯ&gt; mode ipip</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>Настройка маршрутизатора <strong>HQ-RTR</strong>:</p>
+    <pre><code>hq-rtr(config)#interface tunnel.0
+hq-rtr(config-if-tunnel)#description "IP-in-IP"
+hq-rtr(config-if-tunnel)#ip address 10.10.10.1/30
+hq-rtr(config-if-tunnel)#ip mtu 1400
+hq-rtr(config-if-tunnel)#ip tunnel 172.16.1.2 172.16.2.2 mode ipip
+hq-rtr(config-if-tunnel)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <p>Настройка маршрутизатора <strong>BR-RTR</strong>:</p>
+    <pre><code>br-rtr(config)#interface tunnel.0
+br-rtr(config-if-tunnel)#description "IP-in-IP"
+br-rtr(config-if-tunnel)#ip address 10.10.10.2/30
+br-rtr(config-if-tunnel)#ip mtu 1400
+br-rtr(config-if-tunnel)#ip tunnel 172.16.2.2 172.16.1.2 mode ipip
+br-rtr(config-if-tunnel)#exit
+br-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Выполнить команду из привилегированного режима:</p>
+        <pre><code>show interface tunnel.&lt;№&gt;</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show interface tunnel.0 для IP-in-IP на EcoRouterOS]
+        </div>
+        <p>2. Средствами утилиты <code class="inline">ping</code> проверить связность с противоположной стороной туннеля:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка связности с противоположной стороной IP-in-IP-туннеля утилитой ping]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: HQ-RTR и BR-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Компьютерные сети и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong>
+        <p><strong>IP in IP</strong> — механизм туннелирования, который помещает один IP-пакет в другой IP-пакет.</p>
+        <p>Процесс туннелирования заключается в добавлении еще одного IP-заголовка к стандартному IP-пакету. В верхнем заголовке будут содержаться IP-адреса начала и окончания туннеля. После доставки на маршрутизатор, на котором находится окончание туннеля, верхний заголовок снимается, пакет передается с обычным, внутренним IP-заголовком дальше.</p>
+        <p>Типичная размерность MTU для L3-интерфейса составляет 1500 байт. В связи с добавлением служебного заголовка появляются новые требования к допустимому значению MTU при передаче пакета. Заголовок IP in IP имеет размерность 20 байт, заголовок IP-пакета — 20 байт, таким образом возникает необходимость задавать размер допустимого MTU на интерфейсах туннеля меньше стандартного значения для Ethernet.</p>
+    </div>
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка динамической маршрутизации</h1>
+
+    <h2>Задание 1. Конфигурирование протокола OSPF на маршрутизаторах HQ-RTR и BR-RTR</h2>
+    <p>Обеспечьте динамическую маршрутизацию на маршрутизаторах <strong>HQ-RTR</strong> и <strong>BR-RTR</strong>: сети одного офиса должны быть доступны из другого офиса и наоборот. Для обеспечения динамической маршрутизации используйте link state протокол (на усмотрение участника):</p>
+    <ul>
+        <li>разрешите выбранный протокол только на интерфейсах IP-туннеля;</li>
+        <li>маршрутизаторы должны делиться маршрутами только друг с другом;</li>
+        <li>обеспечьте защиту выбранного протокола посредством парольной защиты;</li>
+        <li>сведения о настройке и защите протокола занесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Создать процесс OSPF можно, используя следующую команду из режима администрирования (<code class="inline">conf t</code>):</p>
+    <pre><code>router ospf &lt;№&gt;</code></pre>
+
+    <p>2. Объявить сети для динамической маршрутизации в созданном процессе OSPF можно из режима конфигурирования процесса OSPF следующей командой:</p>
+    <pre><code>network &lt;IP-АДРЕС_СЕТИ&gt;/&lt;ПРЕФИКС&gt; area &lt;№&gt;</code></pre>
+
+    <p>3. Исключить все интерфейсы из процесса OSPF можно из режима конфигурирования процесса OSPF следующей командой:</p>
+    <pre><code>passive-interface default</code></pre>
+
+    <p>4. Добавить исключение, чтобы интерфейс использовался в процессе OSPF, можно из режима конфигурирования процесса OSPF следующей командой:</p>
+    <pre><code>no passive-interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;</code></pre>
+
+    <p>5. Включить аутентификацию для всех интерфейсов определенной области можно из режима конфигурирования процесса OSPF следующей командой:</p>
+    <pre><code>area &lt;№&gt; authentication</code></pre>
+
+    <p>6. Для обеспечения парольной защиты OSPF можно указать ключ аутентификации на конкретном интерфейсе, для этого необходимо выполнить команды из режима администрирования (<code class="inline">conf t</code>):</p>
+    <pre><code>interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+ip ospf authentication-key &lt;ПАРОЛЬ&gt;</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>Настройка маршрутизатора <strong>HQ-RTR</strong>:</p>
+    <pre><code>hq-rtr(config)#router ospf 1
+hq-rtr(config-router)#ospf router-id 10.10.10.1
+hq-rtr(config-router)#passive-interface default
+hq-rtr(config-router)#no passive-interface tunnel.0
+hq-rtr(config-router)#network 10.10.10.0/30 area 0
+hq-rtr(config-router)#network 192.168.100.0/27 area 0
+hq-rtr(config-router)#network 192.168.200.0/24 area 0
+hq-rtr(config-router)#network 192.168.99.0/29 area 0
+hq-rtr(config-router)#exit
+hq-rtr(config)#interface tunnel.0
+hq-rtr(config-if-tunnel)#ip ospf authentication message-digest
+hq-rtr(config-if-tunnel)#ip ospf message-digest-key 1 md5 P@ssw0rd
+hq-rtr(config-if-tunnel)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <p>Настройка маршрутизатора <strong>BR-RTR</strong>:</p>
+    <pre><code>br-rtr(config)#router ospf 1
+br-rtr(config-router)#ospf router-id 10.10.10.2
+br-rtr(config-router)#passive-interface default
+br-rtr(config-router)#no passive-interface tunnel.0
+br-rtr(config-router)#network 192.168.0.0/28 area 0
+br-rtr(config-router)#network 10.10.10.0/30 area 0
+br-rtr(config-router)#exit
+br-rtr(config)#interface tunnel.0
+br-rtr(config-if-tunnel)#ip ospf authentication message-digest
+br-rtr(config-if-tunnel)#ip ospf message-digest-key 1 md5 P@ssw0rd
+br-rtr(config-if-tunnel)#exit
+br-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Для просмотра данных о состоянии и сконфигурированных настройках на интерфейсах, участвующих в OSPF процессе, воспользуйтесь командой:</p>
+        <pre><code>show ip ospf interface brief</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show ip ospf interface brief]
+        </div>
+
+        <p>2. Проверить установление соседских отношений можно из привилегированного режима с помощью команды:</p>
+        <pre><code>show ip ospf neighbor</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show ip ospf neighbor]
+        </div>
+
+        <p>3. Проверить таблицу маршрутизации (маршруты по OSPF) можно из привилегированного режима с помощью команды:</p>
+        <pre><code>show ip route ospf</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show ip route ospf]
+        </div>
+
+        <p>4. Проверить защиту выбранного протокола посредством парольной защиты можно из привилегированного режима с помощью команды:</p>
+        <pre><code>show ip ospf interface tunnel.0</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show ip ospf interface tunnel.0 с информацией об аутентификации]
+        </div>
+
+        <p>5. Проверить, что маршрутизаторы делятся маршрутами только друг с другом, можно из привилегированного режима с помощью команды:</p>
+        <pre><code>show ip ospf interface</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show ip ospf interface]
+        </div>
+        <p>Или с помощью команды:</p>
+        <pre><code>show ip ospf interface | grep Hellos</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Фильтрация вывода OSPF-интерфейсов по параметру Hellos]
+        </div>
+
+        <p>6. Средствами утилит <code class="inline">ping</code> и <code class="inline">tracepath</code> проверить связность между <strong>BR-SRV</strong> и <strong>HQ-SRV</strong>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка связности между серверами BR-SRV и HQ-SRV утилитами ping и tracepath]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На машинах: HQ-RTR, BR-RTR, BR-SRV и HQ-SRV.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Компьютерные сети и далее на других курсах.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong>
+        <p><strong>OSPF (Open Shortest Path First)</strong> — это протокол динамической маршрутизации, который используется для передачи данных в IP-сетях. OSPF является одним из наиболее распространенных протоколов маршрутизации в корпоративных сетях благодаря своей эффективности, надежности и адаптивности к изменяющимся условиям.</p>
+        <p>Ключевые преимущества OSPF:</p>
+        <ul>
+            <li><strong>быстрая сходимость:</strong> OSPF быстро адаптируется к изменениям в сети, что позволяет ему быстро находить новые маршруты и обеспечивать высокую доступность;</li>
+            <li><strong>поддержка больших сетей:</strong> OSPF эффективно работает в крупных сетях, поддерживая иерархическую структуру с использованием областей (areas), что позволяет оптимизировать процесс маршрутизации и уменьшить нагрузку на маршрутизаторы;</li>
+            <li><strong>адаптивность к изменениям:</strong> OSPF использует алгоритмы SPF (Shortest Path First), которые позволяют ему находить кратчайший путь к каждой цели, учитывая текущие условия в сети;</li>
+            <li><strong>поддержка многоадресной рассылки:</strong> OSPF может эффективно использовать многоадресную рассылку для обновления маршрутов, что уменьшает количество дублирующего трафика;</li>
+            <li><strong>поддержка аутентификации:</strong> OSPF обеспечивает возможность настройки аутентификации, что повышает уровень безопасности при обмене маршрутной информацией между маршрутизаторами;</li>
+            <li><strong>интеграция с IPv6:</strong> OSPFv3 поддерживает маршрутизацию для IPv6, что делает его актуальным в современных сетевых инфраструктурах;</li>
+            <li><strong>управляемый трафик:</strong> OSPF имеет механизмы, позволяющие управлять маршрутным трафиком и обеспечивать балансировку нагрузки;</li>
+            <li><strong>гибкость:</strong> позволяет настраивать различные параметры, такие как приоритеты интерфейсов и стоимости маршрутов, что делает его очень гибким инструментом для администраторов сетей.</li>
+        </ul>
+    </div>
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка динамической трансляции адресов</h1>
+
+    <h2>Задание 1. Конфигурирование NAT на маршрутизаторах HQ-RTR и BR-RTR</h2>
+    <p>Настройка динамической трансляции адресов на маршрутизаторах <strong>HQ-RTR</strong> и <strong>BR-RTR</strong>:</p>
+    <ul>
+        <li>настройте динамическую трансляцию адресов для обоих офисов в сторону ISP, все устройства в офисах должны иметь доступ к сети Интернет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Определить «внутренний интерфейс NAT» (<code class="inline">inside</code>) и «внешний интерфейс NAT» (<code class="inline">outside</code>) можно в режиме конфигурирования интерфейса:</p>
+    <pre><code>interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+ip nat &lt;inside | outside&gt;</code></pre>
+
+    <p>2. Определить пул адресов для дальнейшего использования данного пула в правилах трансляции можно из режима администрирования (<code class="inline">conf t</code>) при помощи команды:</p>
+    <pre><code>ip nat pool &lt;ИМЯ_ПУЛА&gt; &lt;IP-АДРЕС_НАЧАЛА_ДИАПАЗОНА&gt;-&lt;IP-АДРЕС_ОКОНЧАНИЯ_ДИАПАЗОНА&gt;</code></pre>
+
+    <p>3. Создать правило динамической трансляции адресов можно из режима администрирования (<code class="inline">conf t</code>) при помощи команды:</p>
+    <pre><code>ip nat source dynamic inside-to-outside pool &lt;ИМЯ_ПУЛА&gt; overload interface &lt;ИМЯ_ВНЕШНЕГО_ИНТЕРФЕЙСА&gt;</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <p>Настройка маршрутизатора <strong>HQ-RTR</strong>:</p>
+    <pre><code>hq-rtr(config)#interface isp
+hq-rtr(config-if)#ip nat outside
+hq-rtr(config-if)#exit
+hq-rtr(config)#interface vl100
+hq-rtr(config-if)#ip nat inside
+hq-rtr(config-if)#exit
+hq-rtr(config)#interface vl200
+hq-rtr(config-if)#ip nat inside
+hq-rtr(config-if)#exit
+hq-rtr(config)#interface vl999
+hq-rtr(config-if)#ip nat inside
+hq-rtr(config-if)#exit
+hq-rtr(config)#ip nat pool VLAN100 192.168.100.1-192.168.100.30
+hq-rtr(config)#ip nat pool VLAN200 192.168.200.1-192.168.200.254
+hq-rtr(config)#ip nat pool VLAN999 192.168.99.1-192.168.99.6
+hq-rtr(config)#ip nat source dynamic inside-to-outside pool VLAN100 overload interface isp
+hq-rtr(config)#ip nat source dynamic inside-to-outside pool VLAN200 overload interface isp
+hq-rtr(config)#ip nat source dynamic inside-to-outside pool VLAN999 overload interface isp
+hq-rtr(config)#write memory</code></pre>
+
+    <p>Настройка маршрутизатора <strong>BR-RTR</strong>:</p>
+    <pre><code>br-rtr(config)#interface isp
+br-rtr(config-if)#ip nat outside
+br-rtr(config-if)#exit
+br-rtr(config)#interface int1
+br-rtr(config-if)#ip nat inside
+br-rtr(config-if)#exit
+br-rtr(config)#ip nat pool BR-Net 192.168.0.1-192.168.0.14
+br-rtr(config)#ip nat source dynamic inside-to-outside pool BR-Net overload interface isp
+br-rtr(config)#exit
+br-rtr#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Средствами утилиты <code class="inline">ping</code> с <strong>HQ-SRV</strong> попытаться проверить связность с <strong>ISP</strong>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка связности с HQ-SRV до внешнего адреса ISP утилитой ping]
+        </div>
+        <p>2. После чего на <strong>HQ-RTR</strong> из привилегированного режима просмотреть таблицу NAT при помощи команды:</p>
+        <pre><code>show ip nat translations</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод таблицы трансляций show ip nat translations на HQ-RTR]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На виртуальных машинах: HQ-RTR и BR-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <a href="https://docs.ecorouter.ru/" target="_blank">Документация по EcoRouterOS (Wiki)</a>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            2 курс: Операционные системы и среды; Компьютерные сети и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong>
+        <p><strong>NAT (Network Address Translation)</strong> — это технология, используемая для преобразования частных IP-адресов в публичные и обратно. Ключевые преимущества NAT:</p>
+        <ul>
+            <li><strong>экономия IP-адресов:</strong> NAT позволяет многим устройствам в частной сети использовать один публичный IP-адрес, что экономит ресурсы адресного пространства;</li>
+            <li><strong>улучшение безопасности:</strong> NAT скрывает внутреннюю структуру сети, что делает ее менее уязвимой к внешним атакам. Внешние устройства не могут напрямую обращаться к внутренним адресам;</li>
+            <li><strong>гибкость и управляемость:</strong> позволяет легко управлять внутренними IP-адресами, изменяя их без необходимости в переадресации или изменении публичного адреса;</li>
+            <li><strong>поддержка различных протоколов:</strong> NAT может работать с различными протоколами и типами трафика, обеспечивая совместимость.</li>
+        </ul>
+        <p>Таким образом, NAT является полезным инструментом для управления адресами, улучшения безопасности и оптимизации использования IP-ресурсов в сети.</p>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка протокола динамической конфигурации хостов</h1>
+
+    <h2>Задание 1. Конфигурирование DHCP-сервера на маршрутизаторе HQ-RTR</h2>
+    <p>Настройте протокол динамической конфигурации хостов для сети в сторону <strong>HQ-CLI</strong>:</p>
+    <ul>
+        <li>настройте нужную подсеть;</li>
+        <li>в качестве сервера DHCP выступает маршрутизатор <strong>HQ-RTR</strong>;</li>
+        <li>клиентом является машина <strong>HQ-CLI</strong>;</li>
+        <li>исключите из выдачи адрес маршрутизатора;</li>
+        <li>адрес шлюза по умолчанию — адрес маршрутизатора <strong>HQ-RTR</strong>;</li>
+        <li>адрес DNS-сервера для машины <strong>HQ-CLI</strong> — адрес сервера <strong>HQ-SRV</strong>;</li>
+        <li>DNS-суффикс — <code class="inline">au-team.irpo</code>;</li>
+        <li>сведения о настройке протокола занесите в отчет.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Создать пул с произвольным именем и указать диапазон раздаваемых IP-адресов можно из режима администрирования (<code class="inline">conf t</code>) при помощи следующей команды:</p>
+    <pre><code>ip pool &lt;ИМЯ_ПУЛА&gt; &lt;IP-АДРЕС_НАЧАЛА_ДИАПАЗОНА&gt;-&lt;IP-АДРЕС_ОКОНЧАНИЯ_ДИАПАЗОНА&gt;</code></pre>
+
+    <p>2. Для настройки DHCP-сервера необходимо из режима администрирования (<code class="inline">conf t</code>) перейти в режим конфигурирования dhcp-сервера, присвоив ему произвольный номер в системе маршрутизатора, для этого используется команда:</p>
+    <pre><code>dhcp-server &lt;№&gt;</code></pre>
+
+    <p>3. Далее в режиме конфигурирования dhcp-сервера необходимо привязать созданный ранее пул раздаваемых адресов с указанием номера dhcp-сервера в системе маршрутизатора, сделать это можно при помощи команды:</p>
+    <pre><code>pool &lt;ИМЯ_ПУЛА&gt; &lt;№&gt;</code></pre>
+
+    <p>4. В результате чего можно из режима настройки конкретного пула dhcp задавать все необходимые параметры, например:</p>
+    <pre><code>mask &lt;СЕТЕВАЯ_МАСКА&gt;
+gateway &lt;IP-АДРЕС_ШЛЮЗА&gt;
+dns &lt;IP-АДРЕС_DNS-СЕРВЕРА&gt;
+domain-name &lt;DNS-СУФФИКС&gt;</code></pre>
+
+    <p>5. После настройки сервера необходимо указать, на каком интерфейсе маршрутизатор будет принимать пакеты DHCP Discover и отвечать на них предложением с IP-настройками, сделать это можно из режима конфигурирования определенного интерфейса при помощи следующей команды:</p>
+    <pre><code>interface &lt;ИМЯ_ИНТЕРФЕЙСА&gt;
+dhcp-server &lt;№&gt;</code></pre>
+
+    <h4>Пример описания настроек на виртуальных машинах экзаменационного стенда</h4>
+    <pre><code>hq-rtr(config)#ip pool VLAN200 192.168.200.2-192.168.200.254
+hq-rtr(config)#dhcp-server 1
+hq-rtr(config-dhcp-server)#pool VLAN200 1
+hq-rtr(config-dhcp-server-pool)#mask 24
+hq-rtr(config-dhcp-server-pool)#gateway 192.168.200.1
+hq-rtr(config-dhcp-server-pool)#dns 192.168.100.2
+hq-rtr(config-dhcp-server-pool)#domain-name au-team.irpo
+hq-rtr(config-dhcp-server-pool)#exit
+hq-rtr(config-dhcp-server)#exit
+hq-rtr(config)#interface vl200
+hq-rtr(config-if)#dhcp-server 1
+hq-rtr(config-if)#exit
+hq-rtr(config)#write memory</code></pre>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Из привилегированного режима можно проверить информацию о созданном DHCP-пуле, используя команду:</p>
+        <pre><code>show running-config dhcp-server 1</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод команды show running-config dhcp-server 1]
+        </div>
+
+        <p>2. На виртуальной машине <strong>HQ-CLI</strong> должен быть получен IP-адрес и все необходимые сетевые параметры автоматически:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Сетевые настройки и полученный IP-адрес на клиенте HQ-CLI (часть 1)]
+        </div>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка DNS-суффикса и маршрута по умолчанию на клиенте HQ-CLI (часть 2)]
+        </div>
+
+        <p>3. Также на DHCP-сервере можно просмотреть информацию о клиентах (выданных адресах) на определенном интерфейсе, для этого используется команда из привилегированного режима:</p>
+        <pre><code>show dhcp-server clients &lt;ИМЯ_ИНТЕРФЕЙСА&gt;</code></pre>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод списка арендованных адресов show dhcp-server clients vl200]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На виртуальной машине: HQ-RTR.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка инфраструктуры разрешения доменных имен</h1>
+
+    <h2>Задание 1. Конфигурирование DNS-сервера BIND на HQ-SRV (Табл. 1.3)</h2>
+    <p>Настройте инфраструктуру разрешения доменных имен для офисов HQ и BR:</p>
+    <ul>
+        <li>основной DNS-сервер реализован на <strong>HQ-SRV</strong>;</li>
+        <li>сервер должен обеспечивать разрешение имен в сетевые адреса устройств и обратно в соответствии с табл. 1.3;</li>
+        <li>в качестве DNS-сервера пересылки используйте любой общедоступный DNS-сервер (<code class="inline">77.88.8.7</code>, <code class="inline">77.88.8.3</code> или другие).</li>
+    </ul>
+
+    <table class="address-table">
+        <thead>
+            <tr>
+                <th>Устройство</th>
+                <th>Запись</th>
+                <th>Тип</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="device-name">HQ-RTR</td>
+                <td><code class="inline">hq-rtr.au-team.irpo</code></td>
+                <td>A, PTR</td>
+            </tr>
+            <tr>
+                <td class="device-name">BR-RTR</td>
+                <td><code class="inline">br-rtr.au-team.irpo</code></td>
+                <td>A</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-SRV</td>
+                <td><code class="inline">hq-srv.au-team.irpo</code></td>
+                <td>A, PTR</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-CLI</td>
+                <td><code class="inline">hq-cli.au-team.irpo</code></td>
+                <td>A, PTR</td>
+            </tr>
+            <tr>
+                <td class="device-name">BR-SRV</td>
+                <td><code class="inline">br-srv.au-team.irpo</code></td>
+                <td>A</td>
+            </tr>
+            <tr>
+                <td class="device-name">ISP (интерфейс в сторону HQ-RTR)</td>
+                <td><code class="inline">docker.au-team.irpo</code></td>
+                <td>A</td>
+            </tr>
+            <tr>
+                <td class="device-name">ISP (интерфейс в сторону BR-RTR)</td>
+                <td><code class="inline">web.au-team.irpo</code></td>
+                <td>A</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Как делать?</h3>
+    <p>1. Для установки и дальнейшей настройки DNS-сервера необходимо выполнить установку пакета <code class="inline">bind</code>, сделать это можно при помощи команды:</p>
+    <pre><code>apt-get update &amp;&amp; apt-get install bind bind-utils -y</code></pre>
+
+    <p>2. Далее выполняется редактирование конфигурационного файла <code class="inline">/var/lib/bind/etc/options.conf</code> согласно скриншоту, используя текстовый редактор <code class="inline">vim</code>:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Содержимое файла /var/lib/bind/etc/options.conf]
+    </div>
+
+    <h4>На фото выделены следующие элементы конфигурационного файла:</h4>
+    <ul>
+        <li><code class="inline">listen-on</code> — этот параметр определяет адреса и порты, на которых DNS-сервер будет слушать запросы;</li>
+        <li><code class="inline">forwarders</code> — указываются серверы, куда будут перенаправляться запросы, на которые нет информации в локальной зоне;</li>
+        <li><code class="inline">allow-query</code> — IP-адреса и подсети, от которых будут обрабатываться запросы.</li>
+    </ul>
+
+    <p>3. Далее необходимо добавить зоны прямого и обратного просмотра в конец файла (но не заменить) <code class="inline">/var/lib/bind/etc/rfc1912.conf</code>, используя текстовый редактор <code class="inline">vim</code>:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Добавление описаний зон прямого и обратного просмотра в /var/lib/bind/etc/rfc1912.conf]
+    </div>
+
+    <p>4. Необходимо перейти в директорию <code class="inline">/var/lib/bind/etc/zone</code> и путем копирования создать файлы зон:</p>
+    <pre><code>cp /var/lib/bind/etc/zone/empty /var/lib/bind/etc/zone/au-team.irpo
+cp /var/lib/bind/etc/zone/empty /var/lib/bind/etc/zone/100.168.192.in-addr.arpa
+cp /var/lib/bind/etc/zone/empty /var/lib/bind/etc/zone/200.168.192.in-addr.arpa</code></pre>
+
+    <p>5. Необходимо сконфигурировать файл <code class="inline">au-team.irpo</code>, который является прямой зоной, следующим образом:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Содержимое файла прямой зоны /var/lib/bind/etc/zone/au-team.irpo]
+    </div>
+
+    <p>6. Далее необходимо настроить обратную зону и привести файл <code class="inline">100.168.192.in-addr.arpa</code> к следующему виду:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Содержимое файла обратной зоны /var/lib/bind/etc/zone/100.168.192.in-addr.arpa]
+    </div>
+
+    <p>7. Далее необходимо настроить обратную зону и привести файл <code class="inline">200.168.192.in-addr.arpa</code> к следующему виду:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Содержимое файла обратной зоны /var/lib/bind/etc/zone/200.168.192.in-addr.arpa]
+    </div>
+
+    <p>8. Для DNS-сервиса важно обеспечить непрерывный аптайм, не допуская даже минутных простоев. Если попытаться перезапустить systemd-юнит обычной командой <code class="inline">systemctl</code>, а в конфигурации будут ошибки, то BIND не запустится. Чтобы избежать этих последствий, надо правильно настроить утилиту <code class="inline">rndc</code>. После завершения конфигурации зон выполните команды:</p>
+    <pre><code>rndc-confgen &gt; /etc/bind/rndc.key
+sed -i '6,$d' /etc/bind/rndc.key</code></pre>
+
+    <p>9. Перед запуском службы остается поменять группу у файлов зон на <code class="inline">named</code>, а также проверить конфигурационные файлы и файлы зон командами <code class="inline">named-checkconf</code> и <code class="inline">named-checkconf -z</code> соответственно:</p>
+    <pre><code>chown -R root:named /var/lib/bind/etc/zone/*</code></pre>
+    <div class="figure-placeholder">
+        [Место для изображения: Проверка синтаксиса конфигурации и зон командами named-checkconf и named-checkconf -z]
+    </div>
+
+    <p>10. После этого можно запустить службу <code class="inline">bind</code> командой <code class="inline">systemctl enable --now bind.service</code>. Проверить статус службы можно при помощи команды <code class="inline">systemctl status bind</code>:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Вывод команды systemctl status bind (active / running)]
+    </div>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Проверить доступ в сеть Интернет средствами утилиты <code class="inline">ping</code>, учитывая, что в качестве DNS-сервера используется <strong>HQ-SRV</strong>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка разрешения внешних доменных имен утилитой ping]
+        </div>
+        <p>2. Используя утилиту <code class="inline">host</code> или <code class="inline">nslookup</code>, проверить записи типа <code class="inline">A</code>, <code class="inline">PTR</code> и <code class="inline">CNAME</code>:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка прямых записей (A, CNAME) утилитами host / nslookup]
+        </div>
+        <div class="figure-placeholder">
+            [Место для изображения: Проверка обратных записей (PTR) утилитами host / nslookup]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На виртуальной машине: HQ-SRV.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://altlinux.org" target="_blank">Служба DNS (Bind) — Документация ALT Linux</a></li>
+                <li><a href="https://www.altlinux.org/Безграничный_DNS" target="_blank">Безграничный DNS (ALT Linux Wiki)</a></li>
+            </ul>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            <strong>2 курс:</strong> Операционные системы и среды; Компьютерные сети и далее.<br>
+            <strong>3 курс:</strong> Организация, принципы построения и функционирования компьютерных сетей.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong>
+        <p><strong>DNS (Domain Name System)</strong> — это система, которая переводит доменные имена, понятные человеку, в IP-адреса, которые понимают компьютеры. Ключевые особенности DNS:</p>
+        <ul>
+            <li><strong>удобство использования:</strong> позволяет пользователям обращаться к сайтам по запоминающимся именам (например, <code class="inline">www.example.com</code>) вместо сложных числовых IP-адресов;</li>
+            <li><strong>иерархическая структура:</strong> DNS имеет иерархическую архитектуру, что позволяет распределять управление доменными именами и облегчает масштабирование;</li>
+            <li><strong>кэширование:</strong> DNS-серверы кэшируют результаты запросов, что ускоряет доступ к часто запрашиваемым доменным именам и снижает нагрузку на сеть;</li>
+            <li><strong>распределенность:</strong> DNS работает на основе распределенной базы данных, что делает его устойчивым к сбоям и атакам;</li>
+            <li><strong>поддержка различных записей:</strong> DNS поддерживает различные типы записей (<code class="inline">A</code>, <code class="inline">AAAA</code>, <code class="inline">CNAME</code>, <code class="inline">MX</code> и др.).</li>
+        </ul>
+        <p><strong>BIND (Berkeley Internet Name Domain)</strong> — одна из самых популярных реализаций DNS-сервера, являющаяся стандартом де-факто в Unix-подобных системах благодаря гибкости настройки и поддержке расширений безопасности (DNSSEC).</p>
+    </div>
+
+    <!-- НОВЫЙ РАЗДЕЛ -->
+    <h1>Настройка часового пояса</h1>
+
+    <!-- НОВЫЙ МОДУЛЬ -->
+    <h1>МОДУЛЬ 2. ОРГАНИЗАЦИЯ СЕТЕВОГО АДМИНИСТРИРОВАНИЯ</h1>
+
+    <div class="info-box">
+        <p><strong>Модуль 2:</strong> Организация сетевого администрирования</p>
+        <p><strong>Вид аттестации / уровень ДЭ:</strong> ГИА ДЭ БУ, ГИА ДЭ ПУ (инвариантная часть)</p>
+    </div>
+
+    <h2>Задание Модуля 2</h2>
+    <p>Необходимо разработать и настроить инфраструктуру информационно-коммуникационной системы согласно предложенной топологии (см. рис. 2.1).</p>
+
+    <div class="figure-placeholder">
+        [Место для изображения: Рис. 2.1. Топология сети]
+    </div>
+
+    <h3>Преднастроенные параметры стенда</h3>
+    <p>Для Модуля 2 используется отдельный стенд. В стенде преднастроены:</p>
+    <ul>
+        <li>IP-адреса, маски подсетей и шлюзы по умолчанию;</li>
+        <li>сетевая трансляция адресов (NAT);</li>
+        <li>IP-туннель;</li>
+        <li>динамическая маршрутизация;</li>
+        <li>созданы пользователи <code class="inline">sshuser</code> на серверах и <code class="inline">net_admin</code> на маршрутизаторах;</li>
+        <li>порты SSH на серверах;</li>
+        <li>DHCP-сервер;</li>
+        <li>DNS-сервер;</li>
+        <li>сервер <strong>HQ-SRV</strong> имеет два дополнительных накопителя размером 1 ГБ.</li>
+    </ul>
+
+    <h3>Содержание задания и требования к отчету</h3>
+    <p>Задание Модуля 2 содержит:</p>
+    <ul>
+        <li>развертывание доменной инфраструктуры;</li>
+        <li>внедрение и настройку Ansible как инфраструктуры на основе открытых ключей;</li>
+        <li>установку и настройку отказоустойчивого дискового массива (RAID);</li>
+        <li>установку и настройку файловых служб;</li>
+        <li>настройку службы сетевого времени (NTP);</li>
+        <li>настройку веб-серверов;</li>
+        <li>установку приложения.</li>
+    </ul>
+
+    <div class="warning-box">
+        <strong>Требование к отчету:</strong> В ходе проектирования и настройки сетевой инфраструктуры следует заносить записи в отчет о своих действиях, когда это требуется в задании. Отчет по окончании работы следует сохранить на диске рабочего места и задать имя файла без учета расширения — <code class="inline">ФамилияУчастникаМодуль2</code>.
+    </div>
+
+    <h3>Таблица 2.1. Параметры виртуальных машин стенда</h3>
+    <table class="address-table">
+        <thead>
+            <tr>
+                <th>Имя виртуальной машины</th>
+                <th>Оперативная память</th>
+                <th>Центральный процессор, ядер</th>
+                <th>Накопитель</th>
+                <th>Операционная система</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="device-name">ISP</td>
+                <td>1 ГБ</td>
+                <td>1 ядро</td>
+                <td>5 ГБ</td>
+                <td>Дистрибутив ОС JeOS/Linux или аналог</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-RTR</td>
+                <td>4 ГБ (в случае EcoRouter)<br>1 ГБ (в случае Linux)</td>
+                <td>4 ядра (в случае EcoRouter)<br>1 ядро (в случае Linux)</td>
+                <td>10 ГБ</td>
+                <td>ОС «EcoRouterOS» (при невозможности использования — дистрибутив ОС JeOS/Linux или аналог)</td>
+            </tr>
+            <tr>
+                <td class="device-name">BR-RTR</td>
+                <td>4 ГБ (в случае EcoRouter)<br>1 ГБ (в случае Linux)</td>
+                <td>4 ядра (в случае EcoRouter)<br>1 ядро (в случае Linux)</td>
+                <td>10 ГБ</td>
+                <td>ОС «EcoRouterOS» (при невозможности использования — дистрибутив ОС JeOS/Linux или аналог)</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-SRV</td>
+                <td>2 ГБ</td>
+                <td>1 ядро</td>
+                <td>10 ГБ</td>
+                <td>ОС «Альт Сервер» или аналог</td>
+            </tr>
+            <tr>
+                <td class="device-name">BR-SRV</td>
+                <td>2 ГБ</td>
+                <td>1 ядро</td>
+                <td>10 ГБ</td>
+                <td>ОС «Альт Сервер» или аналог</td>
+            </tr>
+            <tr>
+                <td class="device-name">HQ-CLI</td>
+                <td>2 ГБ</td>
+                <td>2 ядра</td>
+                <td>20 ГБ</td>
+                <td>ОС «Альт Рабочая станция» или аналог</td>
+            </tr>
+            <tr>
+                <td class="device-name">Итого</td>
+                <td>15 ГБ (9 ГБ в случае исп. Linux)</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+            </tr>
+        </tbody>
+    </table>
+    <!-- ЗАДАНИЕ 2 (Модуль 2) -->
+    <h2>Задание 2. Настройка пользовательской структуры домена Samba DC на сервере BR-SRV</h2>
+    <p>Настройте контроллер домена Samba DC на сервере <strong>BR-SRV</strong>:</p>
+    <ul>
+        <li>создайте 5 пользователей для офиса HQ: имена пользователей формата <code class="inline">hquser№</code> (например: <code class="inline">hquser1</code>, <code class="inline">hquser2</code> и т.д.);</li>
+        <li>создайте группу <code class="inline">hq</code>, введите в группу созданных пользователей.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. Для управления группами в «Альт Домен» можно использовать подкоманду <code class="inline">group</code> утилиты <code class="inline">samba-tool</code> — создать группу с именем <code class="inline">hq</code>:</p>
+    <pre><code>samba-tool group add hq</code></pre>
+
+    <p>2. Для управления пользователями в «Альт Домен» можно использовать подкоманду <code class="inline">user</code> утилиты <code class="inline">samba-tool</code>:</p>
+    <ul>
+        <li>создать пользователя <code class="inline">hquser1</code> с паролем <code class="inline">P@ssw0rd</code>:</li>
+    </ul>
+    <pre><code>samba-tool user add hquser1 P@ssw0rd</code></pre>
+    <ul>
+        <li>установить срок действия для учетной записи пользователя в значение «период действия неограничен»:</li>
+    </ul>
+    <pre><code>samba-tool user setexpiry hquser1 --noexpiry</code></pre>
+    <ul>
+        <li>добавить пользователя <code class="inline">hquser1</code> в группу <code class="inline">hq</code>:</li>
+    </ul>
+    <pre><code>samba-tool group addmembers "hq" hquser1</code></pre>
+    <p><em>Примечание:</em> для ускорения процесса создания пользователей и добавления их в соответствующую группу можно использовать цикл (<code class="inline">for</code>).</p>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Просмотр списка всех групп в рамках домена (<code class="inline">samba-tool group list</code>):</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод списка всех групп домена Samba DC]
+        </div>
+        <p>2. Просмотр списка всех пользователей в рамках группы <code class="inline">hq</code> (<code class="inline">samba-tool group listmembers hq</code>):</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Вывод списка участников группы hq]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На виртуальной машине: BR-SRV.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
+            <ul>
+                <li><a href="https://docs.altlinux.org/ru-RU/alt-domain/11.0/html/alt-domain/admc.html" target="_blank">Модуль удаленного управления базой данных конфигурации (ADMC)</a></li>
+                <li><a href="https://altlinux.org" target="_blank">«Альт Домен» 11.0: Управление пользователями и группами</a></li>
+            </ul>
+        </div>
+        <div class="meta-card">
+            <strong>Где изучается?</strong>
+            <strong>2 курс:</strong> Операционные системы и среды.<br>
+            <strong>3 курс:</strong> Администрирование сетевых операционных систем; Программное обеспечение компьютерных сетей; Организация администрирования компьютерных систем и далее.
+        </div>
+    </div>
+
+    <div class="info-box">
+        <strong>Дополнительно:</strong>
+        <p>Для управления пользователями и группами в «Альт Домен» можно использовать модуль удаленного управления базой данных конфигурации (<strong>ADMC</strong>). Компонент предназначен для управления объектами в домене (пользователями, группами, компьютерами, подразделениями) и групповыми политиками.</p>
+        <p>ADMC позволяет:</p>
+        <ul>
+            <li>создавать и администрировать учетные записи пользователей, компьютеров и групп;</li>
+            <li>менять пароль пользователя;</li>
+            <li>создавать организационные подразделения для структурирования и выстраивания иерархической системы распределения учетных записей в AD;</li>
+            <li>просматривать и редактировать атрибуты объектов;</li>
+            <li>создавать и просматривать объекты групповых политик;</li>
+            <li>выполнять поиск объектов по разным критериям, сохранять и переносить поисковые запросы между компьютерами (экспорт и импорт).</li>
+        </ul>
+    </div>
+
+    <!-- ЗАДАНИЕ 3 (Модуль 2) -->
+    <h2>Задание 3. Ввод в созданный домен машины HQ-CLI</h2>
+    <p>Настройте контроллер домена Samba DC на сервере <strong>BR-SRV</strong> и клиентскую станцию <strong>HQ-CLI</strong>:</p>
+    <ul>
+        <li>введите в созданный домен машину <strong>HQ-CLI</strong>;</li>
+        <li>убедитесь, что пользователи группы <code class="inline">hq</code> имеют право аутентифицироваться на <strong>HQ-CLI</strong>;</li>
+        <li>пользователи группы <code class="inline">hq</code> должны иметь возможность повышать привилегии для выполнения ограниченного набора команд: <code class="inline">cat</code>, <code class="inline">grep</code>, <code class="inline">id</code>. Запускать другие команды с повышенными привилегиями пользователи группы права не имеют.</li>
+    </ul>
+
+    <h3>Как делать?</h3>
+    <p>1. На клиенте необходимо установить статические параметры для сетевого интерфейса, также важно в качестве адреса DNS-сервера указать IP-адрес виртуальной машины <strong>BR-SRV</strong> (контроллера домена):</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Настройка статических сетевых параметров и DNS на клиенте HQ-CLI]
+    </div>
+
+    <p>2. Также необходимо проверить, что имя домена корректно преобразуется в IP-адрес:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Проверка разрешения доменного имени утилитами ping / host / nslookup]
+    </div>
+
+    <p>3. Подключение к домену с использованием <strong>SSSD</strong>:</p>
+    <ul>
+        <li>необходимо установить пакет <code class="inline">task-auth-ad-sssd</code>:</li>
+    </ul>
+    <pre><code>apt-get update &amp;&amp; apt-get install -y task-auth-ad-sssd</code></pre>
+    <ul>
+        <li>для ввода компьютера в домен в ЦУС (Центре управления системой) необходимо выбрать пункт <strong>Пользователи → Аутентификация</strong>:</li>
+    </ul>
+    <div class="figure-placeholder">
+        [Место для изображения: Выбор раздела Пользователи -> Аутентификация в ЦУС]
+    </div>
+    <ul>
+        <li>в окне модуля <strong>Аутентификация</strong> следует выбрать пункт <strong>Домен Active Directory</strong>, заполнить поля (Домен, Рабочая группа, Имя компьютера), выбрать пункт <strong>SSSD (в единственном домене)</strong> и нажать кнопку <strong>Применить</strong>;</li>
+        <li>в открывшемся окне необходимо ввести имя пользователя, имеющего право вводить машины в домен, его пароль и нажать кнопку <strong>ОК</strong>.</li>
+    </ul>
+    <div class="figure-placeholder">
+        [Место для изображения: Заполнение параметров домена Active Directory в модуле Аутентификация]
+    </div>
+    <div class="figure-placeholder">
+        [Место для изображения: Ввод учетных данных администратора домена для присоединения машины]
+    </div>
+
+    <p>При успешном подключении к домену отобразится соответствующая информация:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Сообщение об успешном вводе рабочей станции HQ-CLI в домен]
+    </div>
+
+    <p>4. Перезагрузите рабочую станцию для применения всех настроек (<code class="inline">reboot</code>).</p>
+
+    <p>5. На <strong>HQ-CLI</strong> установите библиотеку <code class="inline">libnss-role</code> для NSS и набор инструментов для администрирования ролей и привилегий:</p>
+    <pre><code>apt-get install -y libnss-role</code></pre>
+
+    <p>6. Данный модуль должен быть включен (проверка / управление через <code class="inline">control</code>):</p>
+    <pre><code>control libnss-role</code></pre>
+
+    <p>7. Свяжите доменную группу <code class="inline">hq</code> с локальной группой <code class="inline">wheel</code>:</p>
+    <pre><code>roleadd hq wheel</code></pre>
+
+    <p>8. Отредактируйте конфигурационный файл <code class="inline">/etc/sudoers</code> (через <code class="inline">visudo</code> или <code class="inline">vim</code>), разрешив группе <code class="inline">hq</code> запуск только команд <code class="inline">cat</code>, <code class="inline">grep</code>, <code class="inline">id</code>:</p>
+    <div class="figure-placeholder">
+        [Место для изображения: Настройка правил для группы hq в файле /etc/sudoers]
+    </div>
+
+    <div class="check-box">
+        <h4>Как проверить?</h4>
+        <p>1. Выйти из учетной записи локального пользователя:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Выход из локальной сессии на рабочей станции HQ-CLI]
+        </div>
+        <p>2. Выполнить вход из-под учетной записи доменного пользователя из группы <code class="inline">hq</code>, проверить возможность запуска утилиты <code class="inline">sudo</code> для разрешенных утилит (<code class="inline">cat</code>, <code class="inline">grep</code>, <code class="inline">id</code>):</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Успешный запуск разрешенных команд через sudo под доменным пользователем]
+        </div>
+        <p>3. Проверить возможность запуска утилиты <code class="inline">sudo</code> для других (запрещенных) команд:</p>
+        <div class="figure-placeholder">
+            [Место для изображения: Отказ в выполнении неразрешенных команд через sudo]
+        </div>
+    </div>
+
+    <div class="meta-grid">
+        <div class="meta-card">
+            <strong>Где выполнять?</strong>
+            На виртуальной машине: HQ-CLI.
+        </div>
+        <div class="meta-card">
+            <strong>Краткая справка</strong>
